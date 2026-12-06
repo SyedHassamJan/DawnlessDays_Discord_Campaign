@@ -297,7 +297,12 @@ function UnitForm({ unit, roster, rosters, act, toast, onClose }: { unit?: Unit;
         </Field>
         <Field label="Tier (Barracks level needed)"><input type="number" min={1} max={5} value={u.tier} onChange={num("tier", 1, 5)} /></Field>
         <Field label="Type">
-          <select value={u.class} onChange={(e) => set("class", e.target.value)}>
+          <select value={u.class} onChange={(e) => {
+            const c = e.target.value;
+            // the type sets the 🏹 / 🐎 marks; artillery and commanders keep what was chosen
+            const marks: Record<string, [boolean, boolean]> = { inf_mel: [false, false], inf_spr: [false, false], inf_pik: [false, false], inf_mis: [true, false], cav_shk: [false, true], cav_mis: [true, true] };
+            setU((x) => ({ ...x, class: c, ...(marks[c] ? { missile: marks[c][0], mounted: marks[c][1] } : {}) }));
+          }}>
             {Object.entries(UNIT_CLASSES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
           </select>
         </Field>

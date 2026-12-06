@@ -29,6 +29,10 @@ export default function Game() {
   const [zeal, setZeal] = useState(false);
   const [timeline, setTimeline] = useState(false);
   const [codex, setCodex] = useState(false);
+  // Title screen: shown once per browser tab until the visitor enters.
+  const [entered, setEntered] = useState(false);
+  useEffect(() => { if (sessionStorage.getItem("tdd-entered")) setEntered(true); }, []);
+  const enter = () => { sessionStorage.setItem("tdd-entered", "1"); setEntered(true); };
   const [focus, setFocus] = useState<{ id: string; n: number } | null>(null);
   const [find, setFind] = useState("");
   const [hit, setHit] = useState(0);
@@ -85,14 +89,21 @@ export default function Game() {
   }, [find, state]);
   const goTo = (id: string) => { setSelected(id); setPanel("province"); setFocus((f) => ({ id, n: (f?.n || 0) + 1 })); setFind(""); setHit(0); };
 
-  if (!state) {
+  if (!state || !entered) {
+    const who = you.role === "gm" ? "the Game Master" : you.role === "player" ? (state && fac(state, you.faction)?.name) || you.faction : null;
     return (
       <div className="splash">
-        <h1>Age of Men</h1>
-        <p>{c.status === "unavailable" ? "The campaign has not been set up yet. The GM must log in and import it." : c.status === "closed" ? "Reconnecting…" : "Connecting…"}</p>
-        <button className="btn" onClick={() => setLogin(true)}>Log in</button>
-        {login && <LoginDialog onClose={() => setLogin(false)} factions={[]} />}
-        {you.role === "gm" && <GmPanel c={c} act={act} toast={toasts.push} />}
+        <h1 className="splash-in">Age of Men</h1>
+        {state
+          ? <p className="sub splash-in">{state.season} {state.year} · the {ordinal(state.turn)} season of the war</p>
+          : <p>{c.status === "unavailable" ? "The campaign has not been set up yet. The GM must log in and import it." : c.status === "closed" ? "Reconnecting…" : "Connecting…"}</p>}
+        <div className="row splash-in">
+          {state && <button className="btn enter" onClick={enter}>{who ? `Enter as ${who}` : "Enter the campaign"}</button>}
+          {you.role === "spectator" && <button className="btn" onClick={() => { sessionStorage.setItem("tdd-entered", "1"); setLogin(true); }}>Log in</button>}
+        </div>
+        {login && <LoginDialog onClose={() => setLogin(false)} factions={state?.factions || []} />}
+        {!state && you.role === "gm" && <GmPanel c={c} act={act} toast={toasts.push} />}
+        <Toasts items={toasts.items} />
       </div>
     );
   }
@@ -217,3 +228,5 @@ export default function Game() {
     </div>
   );
 }
+
+const ordinal = (n: number) => n + (n % 100 >= 11 && n % 100 <= 13 ? "th" : ["th", "st", "nd", "rd"][n % 10] || "th");

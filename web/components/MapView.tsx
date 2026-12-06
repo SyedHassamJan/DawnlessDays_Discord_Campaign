@@ -281,7 +281,7 @@ export default function MapView({ state, mode, selected, reach, onPick, icons = 
     }
     // Labels when zoomed in.
     if (z > 0.45) {
-      ctx.font = `600 ${11 / z}px Georgia, serif`;
+      ctx.font = `${13 / z}px "IM Fell English", Georgia, serif`;
       ctx.lineWidth = 3 / z; ctx.strokeStyle = "rgba(0,0,0,.65)"; ctx.fillStyle = "#f3ead6";
       for (const p of state.provinces) {
         if (!p.playable) continue;
@@ -290,6 +290,12 @@ export default function MapView({ state, mode, selected, reach, onPick, icons = 
       }
     }
   }, [frame, base, state, reach, icons, mode]);
+
+  // The map-label font arrives after the first paint: draw again once it has loaded.
+  useEffect(() => {
+    document.fonts?.load('13px "IM Fell English"').then(() => redraw()).catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Centre on a province (province search).
   useEffect(() => {

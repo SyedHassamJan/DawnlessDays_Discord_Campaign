@@ -19,7 +19,8 @@ export default function Codex({ state: s, you, act, onClose }: { state: GameStat
   const gm = you.role === "gm";
   const me = you.role === "player" ? you.faction : undefined;
   const [tab, setTab] = useState<"browse" | "plan">("browse");
-  const rosters = useMemo(() => rosterNames(), [s.content]); // eslint-disable-line react-hooks/exhaustive-deps
+  // every roster with units, plus every realm (a new realm shows even before the GM adds its units)
+  const rosters = useMemo(() => rosterNames(s.factions.map((f) => f.id)), [s.content, s.factions]); // eslint-disable-line react-hooks/exhaustive-deps
   const [roster, setRoster] = useState<string>(() => (me ? CODEX.rosterOf[me] || me : ""));
   const [tier, setTier] = useState(0);
   const [cls, setCls] = useState("");
