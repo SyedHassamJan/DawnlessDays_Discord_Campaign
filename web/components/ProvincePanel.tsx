@@ -5,6 +5,7 @@ import {
   barracksLevel, fac, holdout, prov, tradeIncome, tradeLevel, tradeRevenue,
   type Action, type Actor, type Army, type GameState,
 } from "@tdd/rules";
+import Codex from "./Codex";
 import RecruitDialog from "./RecruitDialog";
 import { emblem, fmt } from "./ui";
 
@@ -19,6 +20,7 @@ interface Props {
 export default function ProvincePanel({ state, you, id, act, onOrder }: Props) {
   const p = prov(state, id);
   const [recruit, setRecruit] = useState<{ at: string; army?: Army } | null>(null);
+  const [raise, setRaise] = useState(false);
   if (!p) return null;
   const gm = you.role === "gm";
   const me = you.role === "player" ? you.faction : null;
@@ -61,7 +63,8 @@ export default function ProvincePanel({ state, you, id, act, onOrder }: Props) {
       <h3>Works</h3>
       <Works state={state} pid={p.id} can={can} gm={gm} act={act} />
 
-      {gm && <GmProvince state={state} pid={p.id} act={act} />}
+      {gm && <GmProvince state={state} pid={p.id} act={act} onRaise={() => setRaise(true)} />}
+      {raise && <Codex state={state} you={you} act={act} onClose={() => setRaise(false)} start={{ realm: p.owner || undefined, where: p.id }} />}
       {recruit && <RecruitDialog state={state} at={recruit.at} army={recruit.army} gm={gm} act={act} onClose={() => setRecruit(null)} />}
     </div>
   );
@@ -179,7 +182,7 @@ function JobButtons({ pid, job, payer, can, gm, act }: { pid: string; job: numbe
   );
 }
 
-function GmProvince({ state, pid, act }: { state: GameState; pid: string; act: Props["act"] }) {
+function GmProvince({ state, pid, act, onRaise }: { state: GameState; pid: string; act: Props["act"]; onRaise: () => void }) {
   const p = prov(state, pid)!;
   const [bldKey, setBldKey] = useState("");
   const [bldFor, setBldFor] = useState(p.owner || "");
@@ -266,11 +269,12 @@ function GmProvince({ state, pid, act }: { state: GameState; pid: string; act: P
           <button className="btn sm primary" onClick={() => act({ type: "gm.battle", province: pid, victor: victor || null, losses }, "Battle recorded")}>Record outcome</button>
         </div>
       )}
+      <button className="btn sm primary block" onClick={onRaise}>⚔ Raise a host here: any realm, any units</button>
       <button className="btn xs ghost" onClick={() => {
         const f = prompt("Raise a free-form host for which realm id?", p.owner || "");
         const men = f ? Number(prompt("How many men?", "500")) : 0;
         if (f && men > 0) act({ type: "gm.createArmy", faction: f, at: pid, men });
-      }}>+ raise free-form host</button>
+      }}>+ free-form host (men only, no units)</button>
     </div>
   );
 }

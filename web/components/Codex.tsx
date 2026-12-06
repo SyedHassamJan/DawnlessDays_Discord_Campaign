@@ -15,32 +15,41 @@ export function parsePlan(text: string): { realm: string; keys: string[]; unknow
 }
 
 /** Everyone: browse every roster's units. Players and the GM: plan a host, share it as a code, and muster it. */
-export default function Codex({ state: s, you, act, onClose }: { state: GameState; you: You; act: (a: Action, ok?: string) => Promise<boolean>; onClose: () => void }) {
+/** `start` opens the planner straight away, e.g. from a province's GM tools: { realm, where }. */
+export default function Codex({ state: s, you, act, onClose, start }: {
+  state: GameState; you: You; act: (a: Action, ok?: string) => Promise<boolean>; onClose: () => void; start?: { realm?: string; where?: string };
+}) {
   const gm = you.role === "gm";
   const me = you.role === "player" ? you.faction : undefined;
-  const [tab, setTab] = useState<"browse" | "plan">("browse");
+  const [tab, setTab] = useState<"browse" | "plan">(start ? "plan" : "browse");
   // every roster with units, plus every realm (a new realm shows even before the GM adds its units)
   const rosters = useMemo(() => rosterNames(s.factions.map((f) => f.id)), [s.content, s.factions]); // eslint-disable-line react-hooks/exhaustive-deps
-  const [roster, setRoster] = useState<string>(() => (me && CODEX.rosterOf[me] !== ALL_ROSTERS ? CODEX.rosterOf[me] || me : ""));
+  // Realms that recruit from another roster, or from every roster, are listed too (value "@realm id").
+  const borrowers = s.factions.filter((f) => CODEX.rosterOf[f.id]);
+  const [roster, setRoster] = useState<string>(() => (me ? (CODEX.rosterOf[me] ? `@${me}` : me) : ""));
   const [tier, setTier] = useState(0);
   const [cls, setCls] = useState("");
   const [q, setQ] = useState("");
 
   // planner
-  const [realm, setRealm] = useState<string>(me || s.factions[0]?.id || "");
+  const [realm, setRealm] = useState<string>(start?.realm || me || s.factions[0]?.id || "");
+  // The GM may raise a host from any roster: "" = the realm's own, "*" = every roster, or one roster's name.
+  const [src, setSrc] = useState("");
   const [plan, setPlan] = useState<string[]>([]);
   const [code, setCode] = useState("");
-  const [where, setWhere] = useState("");
+  const [where, setWhere] = useState(start?.where || "");
   const [msg, setMsg] = useState("");
 
   const browse = useMemo(() => CODEX.units
-    .filter((u) => (!roster || u.faction === roster || (u.rosters || []).includes(roster)) && (!tier || u.tier === tier) && (!cls || u.class === cls))
+    .filter((u) => (!roster || (roster.startsWith("@") ? canServe(u, roster.slice(1)) : u.faction === roster || (u.rosters || []).includes(roster))) && (!tier || u.tier === tier) && (!cls || u.class === cls))
     .filter((u) => !q || u.name.toLowerCase().includes(q.toLowerCase()))
     .sort((a, b) => a.faction.localeCompare(b.faction) || a.tier - b.tier || a.cost - b.cost),
   [roster, tier, cls, q, s.content]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const planUnits = useMemo(() => CODEX.units.filter((u) => canServe(u, realm) && (gm || u.recruitable !== false))
-    .sort((a, b) => a.tier - b.tier || a.cost - b.cost), [realm, gm, s.content]); // eslint-disable-line react-hooks/exhaustive-deps
+  const fromSrc = (u: (typeof CODEX.units)[number]) =>
+    !gm || !src ? canServe(u, realm) : src === ALL_ROSTERS || u.faction === src || (u.rosters || []).includes(src);
+  const planUnits = useMemo(() => CODEX.units.filter((u) => fromSrc(u) && (gm || u.recruitable !== false))
+    .sort((a, b) => a.tier - b.tier || a.cost - b.cost), [realm, gm, src, s.content]); // eslint-disable-line react-hooks/exhaustive-deps
   const units = plan.map((k) => UNITS[k]).filter(Boolean);
   const cost = unitsCost(plan);
   const men = units.reduce((t, u) => t + u.men, 0);
@@ -88,6 +97,11 @@ export default function Codex({ state: s, you, act, onClose }: { state: GameStat
           <select value={roster} onChange={(e) => setRoster(e.target.value)} aria-label="Roster">
             <option value="">All rosters</option>
             {rosters.map((r) => <option key={r} value={r}>{r}</option>)}
+            {borrowers.length > 0 && (
+              <optgroup label="Realms using other rosters">
+                {borrowers.map((f) => <option key={f.id} value={`@${f.id}`}>{f.name} ({CODEX.rosterOf[f.id] === ALL_ROSTERS ? "every roster" : `uses ${CODEX.rosterOf[f.id]}`})</option>)}
+              </optgroup>
+            )}
           </select>
           <select value={tier} onChange={(e) => setTier(+e.target.value)} aria-label="Tier">
             <option value={0}>All tiers</option>
@@ -126,6 +140,15 @@ export default function Codex({ state: s, you, act, onClose }: { state: GameStat
               {s.factions.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
             </select>
           </label>
+          {gm && (
+            <label>Units from{" "}
+              <select value={src} onChange={(e) => setSrc(e.target.value)}>
+                <option value="">its own roster</option>
+                <option value={ALL_ROSTERS}>every roster</option>
+                {rosters.map((r) => <option key={r} value={r}>{r}</option>)}
+              </select>
+            </label>
+          )}
           <input className="grow" placeholder="Paste a planner code: RQ1|Realm|unit,unit,…" value={code} onChange={(e) => setCode(e.target.value)} />
           <button className="btn sm" onClick={load}>Load code</button>
           <button className="btn sm" disabled={!plan.length} onClick={copy}>Copy code</button>
@@ -170,7 +193,9 @@ export default function Codex({ state: s, you, act, onClose }: { state: GameStat
               <button className="btn primary block" disabled={!plan.length || !where || (!gm && (cost > treasury || gmOnly.length > 0))} onClick={muster}>
                 ⚔ {gm ? "Raise host" : "Muster"}
               </button>
-              {!gm && <p className="hint">The server re-checks your gold and the Barracks when you muster.</p>}
+              {gm
+                ? <p className="hint">GM hosts cost nothing and need no Barracks: any tier, any roster, in any province.</p>
+                : <p className="hint">The server re-checks your gold and the Barracks when you muster.</p>}
             </>)}
           </div>
         </div>
