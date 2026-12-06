@@ -67,6 +67,21 @@ const job: Check = (v, p) => (v === "upg" ? v : int(0, 99)(v, p));
 const name = str(60);
 const color = str(7, /^#[0-9a-fA-F]{6}$/);
 const BIG = 1_000_000_000;
+/** An image uploaded through /api/admin/media. Nothing else may be used as a picture. */
+const media = str(60, /^\/media\/[a-f0-9]{32}$/);
+const roster = str(40, /^\S(.*\S)?$/);
+const money = int(0, 1_000_000);
+const level = (keys: string[]): Check => (v, p) => {
+  const r = record(money, keys.length)(v, p) as Record<string, number>;
+  for (const k of Object.keys(r)) if (!keys.includes(k)) bad(p, `no level ${k}`);
+  return r;
+};
+const unit = obj({
+  name, faction: roster, tier: int(1, 5), cost: money, upkeep: money, men: int(1, 10_000),
+  class: oneOf("inf_mel", "inf_spr", "inf_pik", "inf_mis", "cav_shk", "cav_mis", "art", "com"),
+  missile: bool, mounted: bool, rosters: opt(arr(roster, 20)), img: opt(media),
+});
+const building = obj({ n: name, tip: opt(str(200)), levels: arr(arr(money, 2, 2), 5, 1) });
 
 const SHAPES: Record<string, Shape> = {
   setOrder: { army: id, to: id },
@@ -99,9 +114,23 @@ const SHAPES: Record<string, Shape> = {
   },
   "gm.editFaction": {
     faction: id,
-    patch: obj({ name: opt(name), color: opt(color), treasury: opt(int(-BIG, BIG)), capital: opt(nullable(id)), zeal: opt(int(0, 99)), npc: opt(bool) }),
+    patch: obj({
+      name: opt(name), color: opt(color), treasury: opt(int(-BIG, BIG)), capital: opt(nullable(id)), zeal: opt(int(0, 99)), npc: opt(bool),
+      roster: opt(nullable(roster)), emblem: opt(nullable(media)),
+    }),
   },
-  "gm.createFaction": { id, name: opt(name), color: opt(color), npc: opt(bool) },
+  "gm.createFaction": { id: str(40), name: opt(name), color: opt(color), npc: opt(bool), treasury: opt(int(0, BIG)), roster: opt(roster), emblem: opt(media) },
+  "gm.deleteFaction": { faction: id },
+  "gm.saveUnit": { key: opt(id), unit },
+  "gm.removeUnit": { key: id },
+  "gm.saveBuilding": { key: opt(id), building },
+  "gm.removeBuilding": { key: id },
+  "gm.resetContent": { kind: oneOf("unit", "building"), key: id },
+  "gm.setEconomy": {
+    upkeepDiscount: opt(int(0, 100)), applyRevenue: opt(bool),
+    settlementCost: opt(level(["1", "2", "3", "4"])), settlementRevenue: opt(level(["0", "1", "2", "3", "4"])),
+    barracksCost: opt(level(["2", "3", "4"])), barracksUpkeep: opt(level(["1", "2", "3", "4"])),
+  },
   "gm.editProvince": {
     province: id,
     patch: obj({

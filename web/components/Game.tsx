@@ -1,17 +1,20 @@
 "use client";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { fac, incomeOf, playerFactions, reachableFrom, upkeepOf, type Action } from "@tdd/rules";
+import { fac, incomeOf, loadContent, playerFactions, reachableFrom, upkeepOf, type Action } from "@tdd/rules";
 import { useCampaign } from "@/lib/useCampaign";
 import MapView, { type MapMode } from "./MapView";
 import ProvincePanel from "./ProvincePanel";
 import GmPanel from "./GmPanel";
 import LoginDialog from "./LoginDialog";
 import LogPanel from "./LogPanel";
+import Workshop from "./Workshop";
 import { Confirm, emblem, fmt, Toasts, useToasts } from "./ui";
 
 export default function Game() {
   const c = useCampaign();
   const { state, you } = c;
+  // The GM's units, buildings, emblems and economy numbers: fold them into the rule tables before anything reads them.
+  if (state) loadContent(state.content);
   const toasts = useToasts();
   const [mode, setMode] = useState<MapMode>("political");
   const [selected, setSelected] = useState<string | null>(null);
@@ -19,6 +22,7 @@ export default function Game() {
   const [panel, setPanel] = useState<"province" | "gm" | "log">("log");
   const [login, setLogin] = useState(false);
   const [confirmEnd, setConfirmEnd] = useState(false);
+  const [workshop, setWorkshop] = useState(false);
 
   useEffect(() => {
     const q = new URLSearchParams(location.search);
@@ -99,7 +103,8 @@ export default function Game() {
             <button key={m} className={`btn sm ${mode === m ? "on" : ""}`} onClick={() => setMode(m)}>{m}</button>
           ))}
         </div>
-        <span className={`dot ${c.status}`} title={`${c.status} · online: ${c.online.join(", ")}`} />
+        {you.role === "gm" && <button className="btn sm" onClick={() => setWorkshop(true)}>⚒ Workshop</button>}
+        <span className={`dot ${c.status}`} title={`${c.status} · online: ${c.online.map((o) => o.name).join(", ")}`} />
         {you.role === "spectator" ? (
           <button className="btn" onClick={() => setLogin(true)}>Log in</button>
         ) : (
@@ -145,6 +150,7 @@ export default function Game() {
           onConfirm={async () => { setConfirmEnd(false); setOrdering(null); await act({ type: "endTurn" }, "Turn ended — orders sent."); }}
         />
       )}
+      {workshop && you.role === "gm" && <Workshop c={c} act={act} toast={toasts.push} onClose={() => setWorkshop(false)} />}
       <Toasts items={toasts.items} />
     </div>
   );

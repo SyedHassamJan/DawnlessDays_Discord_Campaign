@@ -1,7 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import {
   applyAction, canSeeLog, validateAction, dateLabel, diffState, resolveOrders, viewPatch, viewState,
-  type Actor, type ClientMessage, type GameState, type LogEntry, type LogLine, type ServerMessage,
+  type Actor, type ClientMessage, type GameState, type LogEntry, type LogLine, type OnlineUser, type ServerMessage,
 } from "@tdd/rules";
 import type { Env } from "./index";
 
@@ -275,8 +275,19 @@ export class Campaign extends DurableObject<Env> {
     }
   }
 
-  private online(except?: WebSocket) {
-    return [...new Set(this.ctx.getWebSockets().filter((w) => w !== except).map((w) => (w.deserializeAttachment() as Attachment).label))];
+  /** Who is connected: one entry per login (several tabs count once, with n = tabs). */
+  private online(except?: WebSocket): OnlineUser[] {
+    const by = new Map<string, OnlineUser>();
+    for (const w of this.ctx.getWebSockets()) {
+      if (w === except) continue;
+      const { actor, label } = w.deserializeAttachment() as Attachment;
+      const faction = actor.role === "player" ? actor.faction : null;
+      const k = `${actor.role}|${faction}|${actor.role === "spectator" ? "" : label}`;
+      const u = by.get(k);
+      if (u) u.n++;
+      else by.set(k, { name: actor.role === "spectator" ? "spectator" : label, role: actor.role, faction, n: 1 });
+    }
+    return [...by.values()];
   }
   private broadcastOnline(except?: WebSocket) {
     const online = this.online(except);

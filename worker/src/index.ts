@@ -20,6 +20,7 @@ const MAX_FAILURES = 10; // per IP per 15 minutes
 const KB = 1024;
 const MAX_BODY = 16 * KB;            // login and admin requests
 const MAX_IMPORT = 20 * KB * KB;     // GM campaign import
+const MAX_MEDIA = 512 * KB;          // one uploaded picture (the GM page shrinks them well below this)
 
 const json = (data: unknown, status = 200, headers: HeadersInit = {}) => Response.json(data, { status, headers });
 
@@ -75,6 +76,7 @@ export default {
       // Only our own pages may open the game socket (cross-site WebSocket hijacking). Browsers always send Origin here.
       if (path === "/ws" && origin !== url.origin) return secure(json({ error: "Bad origin" }, 403));
       if (path.startsWith("/auth/")) return secure(await authRoute(req, env, url));
+      if (path.startsWith("/media/") && (req.method === "GET" || req.method === "HEAD")) return secure(await mediaRoute(env, path));
       if (path === "/ws" || path.startsWith("/api/")) return secure(await apiRoute(req, env, url));
       return secure(await env.ASSETS.fetch(req));
     } catch (e) {
@@ -172,6 +174,7 @@ async function authRoute(req: Request, env: Env, url: URL): Promise<Response> {
       return json({ error: "Wrong password." }, 401);
     }
     const gm = faction === GM_KEY;
+    await env.DB.prepare(`UPDATE faction_passwords SET last_login = datetime('now') WHERE faction = ?`).bind(faction).run();
     const token = await signSession(env.SESSION_SECRET, {
       sub: `password:${faction}`, name: gm ? "GM" : faction, role: gm ? "gm" : "player", faction: gm ? null : faction, pv: passwordVersion(row.hash),
     });
@@ -211,6 +214,24 @@ async function apiRoute(req: Request, env: Env, url: URL): Promise<Response> {
     const r = await env.DB.prepare(`UPDATE users SET faction = ?, role = ? WHERE discord_id = ?`).bind(faction || null, role || "player", discordId).run();
     if (!r.meta.changes) return json({ error: "That Discord user has not logged in yet." }, 404);
     return json({ ok: true });
+  }
+  if (path === "/api/admin/passwords" && req.method === "GET") {
+    // Which realms have a password, and when it was last used. Never the hashes.
+    const rows = await env.DB.prepare(`SELECT faction, updated_at, last_login FROM faction_passwords ORDER BY faction`).all();
+    return json({ passwords: rows.results });
+  }
+  if (path === "/api/admin/media" && req.method === "POST") {
+    const declared = Number(req.headers.get("Content-Length") || 0);
+    if (declared > MAX_MEDIA) return json({ error: "Picture too large (512 KB at most)" }, 413);
+    const buf = new Uint8Array(await req.arrayBuffer());
+    if (!buf.length) return json({ error: "Empty upload" }, 400);
+    if (buf.length > MAX_MEDIA) return json({ error: "Picture too large (512 KB at most)" }, 413);
+    // The type comes from the file's own bytes, never from the browser: only PNG, JPEG and WebP are kept (no SVG/HTML).
+    const type = imageType(buf);
+    if (!type) return json({ error: "Only PNG, JPEG or WebP pictures" }, 415);
+    const id = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
+    await env.DB.prepare(`INSERT INTO media (id, type, data, size, by) VALUES (?, ?, ?, ?, ?)`).bind(id, type, buf, buf.length, s.name).run();
+    return json({ ok: true, url: `/media/${id}` });
   }
   if (path === "/api/admin/password" && req.method === "POST") {
     const { faction, password } = await readJson<{ faction?: unknown; password?: unknown }>(req);
@@ -252,4 +273,22 @@ async function apiRoute(req: Request, env: Env, url: URL): Promise<Response> {
     return toCampaign(env, req, "/restore", s, { method: "POST", body: text, headers: { "Content-Type": "application/json" } });
   }
   return json({ error: "Not found" }, 404);
+}
+
+/* ---------------- uploaded pictures ---------------- */
+function imageType(b: Uint8Array): "image/png" | "image/jpeg" | "image/webp" | null {
+  const at = (i: number, ...xs: number[]) => xs.every((x, j) => b[i + j] === x);
+  if (at(0, 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)) return "image/png";
+  if (at(0, 0xff, 0xd8, 0xff)) return "image/jpeg";
+  if (at(0, 0x52, 0x49, 0x46, 0x46) && at(8, 0x57, 0x45, 0x42, 0x50)) return "image/webp";
+  return null;
+}
+async function mediaRoute(env: Env, path: string): Promise<Response> {
+  const id = path.slice("/media/".length);
+  if (!/^[a-f0-9]{32}$/.test(id)) return new Response("Not found", { status: 404 });
+  const row = await env.DB.prepare(`SELECT type, data FROM media WHERE id = ?`).bind(id).first<{ type: string; data: ArrayBuffer }>();
+  if (!row) return new Response("Not found", { status: 404 });
+  return new Response(new Uint8Array(row.data), {
+    headers: { "Content-Type": row.type, "Cache-Control": "public, max-age=31536000, immutable", "Content-Disposition": "inline" },
+  });
 }

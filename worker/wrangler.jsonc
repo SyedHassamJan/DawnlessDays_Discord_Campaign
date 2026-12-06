@@ -9,7 +9,7 @@
     "directory": "../web/out",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/api/*", "/auth/*", "/ws"]
+    "run_worker_first": ["/api/*", "/auth/*", "/ws", "/media/*"]
   },
   "durable_objects": {
     "bindings": [{ "name": "CAMPAIGN", "class_name": "Campaign" }]

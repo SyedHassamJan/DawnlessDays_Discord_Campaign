@@ -1,10 +1,13 @@
-import { ARMY_CAP, BARRACKS_UPGRADE_COST, BLD, GARRISON, SETTLEMENT_REVENUE, SETTLEMENT_UPGRADE, TRADE, UNITS } from "./data";
+import {
+  ARMY_CAP, BARRACKS_UPGRADE_COST, BLD, GARRISON, SETTLEMENT_REVENUE, SETTLEMENT_UPGRADE, TRADE, UNITS,
+  isBaseBuilding, isBaseUnit, loadContent,
+} from "./data";
 import {
   army, barracksLevel, canServe, fac, forgeRank, holdout, pairKey, playerFactions, prov, syncMen, tradeLevel, unitsCost, zealCap,
 } from "./economy";
 import { pathTo, reachableFrom } from "./movement";
 import { loseCapitalIfNeeded, resolveOrders, resolveSeason } from "./turn";
-import type { Actor, Army, Faction, GameState, LogLine, Province } from "./types";
+import type { Actor, Army, BuildingDef, Content, Faction, GameState, LogLine, Province, Unit } from "./types";
 import { validateAction } from "./validate";
 
 /* ---------------- action messages ---------------- */
@@ -35,8 +38,16 @@ export type GmAction =
   | { type: "gm.createArmy"; faction: string; at: string; units?: string[]; men?: number; name?: string; holy?: boolean }
   | { type: "gm.deleteArmy"; army: string }
   | { type: "gm.editArmy"; army: string; patch: Partial<Pick<Army, "name" | "faction" | "men" | "units" | "xp" | "fort" | "holy">> }
-  | { type: "gm.editFaction"; faction: string; patch: Partial<Omit<Faction, "id">> }
-  | { type: "gm.createFaction"; id: string; name?: string; color?: string; npc?: boolean }
+  | { type: "gm.editFaction"; faction: string; patch: Partial<Omit<Faction, "id">> & { roster?: string | null; emblem?: string | null } }
+  | { type: "gm.createFaction"; id: string; name?: string; color?: string; npc?: boolean; treasury?: number; roster?: string; emblem?: string }
+  | { type: "gm.deleteFaction"; faction: string }
+  | { type: "gm.saveUnit"; key?: string; unit: Omit<Unit, "key"> }
+  | { type: "gm.removeUnit"; key: string }
+  | { type: "gm.saveBuilding"; key?: string; building: BuildingDef }
+  | { type: "gm.removeBuilding"; key: string }
+  | { type: "gm.resetContent"; kind: "unit" | "building"; key: string }
+  | { type: "gm.setEconomy"; upkeepDiscount?: number; settlementCost?: Record<string, number>; settlementRevenue?: Record<string, number>;
+      barracksCost?: Record<string, number>; barracksUpkeep?: Record<string, number>; applyRevenue?: boolean }
   | { type: "gm.editProvince"; province: string; patch: Partial<Pick<Province, "name" | "owner" | "tier" | "terrain" | "value" | "move" | "garrison" | "coastal" | "bld" | "bldLevel">> }
   | { type: "gm.completeJob"; province: string; job: number | "upg" }
   | { type: "gm.declineJob"; province: string; job: number | "upg" }
@@ -71,6 +82,7 @@ export function applyAction(s: GameState, actor: Actor, untrusted: unknown): Act
   const v = validateAction(untrusted);
   if (!v.ok) return { ok: false, error: v.error, log: [] };
   const action = v.action;
+  loadContent(s.content);
   const log: LogLine[] = [];
   const L = (txt: string, kind: LogLine["kind"] = "", only?: string) => log.push(only ? { txt, kind, only } : { txt, kind });
   try {
@@ -274,7 +286,7 @@ function playerAction(s: GameState, actor: Actor, act: PlayerAction, L: Log) {
       const f = actFor(p.owner || fail("Unclaimed."));
       const level = tradeLevel(p, act.key);
       if (!level) fail("That building is not here.");
-      if (level >= 5) fail("Already at level 5.");
+      if (level >= TRADE[act.key].l.length) fail(`Already at its highest level (${level}).`);
       if (p.queue.some((j) => j.key === act.key)) fail("An upgrade is already queued.");
       const cost = TRADE[act.key].l[level][0];
       pay(f, cost);
@@ -392,15 +404,137 @@ function gmAction(s: GameState, act: GmAction, L: Log) {
       if (p.capital) mustProv(s, p.capital);
       const before = { treasury: f.treasury, zeal: f.zeal };
       Object.assign(f, pick(p, ["name", "color", "treasury", "capital", "zeal", "npc"]));
+      if (p.npc !== undefined) s.ready = s.ready.filter((x) => x !== f.id || !p.npc);
+      if (p.roster !== undefined) setRoster(s, f.id, p.roster);
+      if (p.emblem !== undefined) setEmblem(s, f.id, p.emblem);
       if (p.treasury !== undefined && p.treasury !== before.treasury) L(`GM treasury adjustment: ${f.name} ${n(before.treasury)} → ${n(f.treasury)}`);
       if (p.zeal !== undefined && p.zeal !== before.zeal) L(`GM sets ${f.name}'s Zeal to ${f.zeal}✦`);
       return;
     }
     case "gm.createFaction": {
       const id = act.id.trim();
-      if (!id || fac(s, id)) fail("That realm id is taken or empty.");
-      s.factions.push({ id, name: act.name || id, color: act.color || "#888888", treasury: 0, capital: null, zeal: 0, npc: !!act.npc });
-      L(`A new realm rises: ${act.name || id}`, "turn");
+      if (!/^[A-Za-z0-9][A-Za-z0-9 '-]{0,38}[A-Za-z0-9]$/.test(id)) fail("Realm names use letters, digits, spaces, ' and -, 2–40 characters.");
+      if (s.factions.some((f) => f.id.toLowerCase() === id.toLowerCase() || f.name.toLowerCase() === id.toLowerCase())) fail(`There is already a realm called ${id}.`);
+      s.factions.push({ id, name: act.name?.trim() || id, color: act.color || "#888888", treasury: act.treasury ?? 0, capital: null, zeal: 0, npc: !!act.npc });
+      if (act.roster) setRoster(s, id, act.roster);
+      if (act.emblem) setEmblem(s, id, act.emblem);
+      L(`A new realm rises: ${act.name?.trim() || id}`, "turn");
+      return;
+    }
+    case "gm.deleteFaction": {
+      const f = mustFac(s, act.faction);
+      const lands = s.provinces.filter((p) => p.owner === f.id).length, hosts = s.armies.filter((a) => a.faction === f.id).length;
+      if (lands || hosts) fail(`${f.name} still holds ${lands} province(s) and ${hosts} host(s). Give them away first.`);
+      const involves = (k: string) => k.split("|").includes(f.id);
+      s.factions = s.factions.filter((x) => x !== f);
+      s.ready = s.ready.filter((x) => x !== f.id);
+      s.wars = s.wars.filter((k) => !involves(k));
+      s.allies = s.allies.filter((k) => !involves(k));
+      for (const k of Object.keys(s.truces)) if (involves(k)) delete s.truces[k];
+      for (const p of s.provinces) {
+        p.available = p.available.filter((x) => x.for !== f.id);
+        if (p.siege?.by === f.id) p.siege = null;
+        if (p.occ?.by === f.id) p.occ = null;
+        if (p.raid?.by === f.id) p.raid = null;
+      }
+      const c = content(s);
+      if (c.rosterOf) delete c.rosterOf[f.id];
+      if (c.emblems) delete c.emblems[f.id];
+      loadContent(s.content);
+      L(`${f.name} is no more (removed by the GM)`, "turn");
+      return;
+    }
+    case "gm.saveUnit": {
+      const u = act.unit;
+      const roster = u.faction.trim();
+      if (!roster) fail("Choose the roster this unit belongs to.");
+      if (act.key && !UNITS[act.key]) fail("No such unit.");
+      const key = act.key || freeKey(`${roster}_${u.name}`, (k) => !!UNITS[k]);
+      const clean: Unit = {
+        key, name: u.name.trim(), faction: roster, tier: u.tier, cost: u.cost, upkeep: u.upkeep, men: u.men, class: u.class,
+        missile: u.missile, mounted: u.mounted,
+        ...(u.rosters?.length ? { rosters: [...new Set(u.rosters.map((r) => r.trim()).filter((r) => r && r !== roster))] } : {}),
+        ...(u.img ? { img: u.img } : {}),
+      };
+      if (!clean.name) fail("Give the unit a name.");
+      if (Object.values(UNITS).some((x) => x.key !== key && x.faction === roster && x.name.toLowerCase() === clean.name.toLowerCase()))
+        fail(`The ${roster} roster already has a unit called ${clean.name}.`);
+      const c = content(s);
+      (c.units ??= {})[key] = clean;
+      if (c.removedUnits) c.removedUnits = c.removedUnits.filter((k) => k !== key);
+      loadContent(s.content);
+      L(act.key ? `The GM revised ${clean.name} (${roster} roster)` : `New regiment in the ${roster} roster: ${clean.name} (Tier ${clean.tier})`);
+      return;
+    }
+    case "gm.removeUnit": {
+      const u = UNITS[act.key] || fail("No such unit.");
+      const using = s.armies.filter((a) => a.units?.includes(act.key));
+      if (using.length) fail(`${u!.name} still serves in ${using.length} host(s): ${using.slice(0, 5).map((a) => a.name).join(", ")}. Disband those regiments first.`);
+      const c = content(s);
+      if (c.units) delete c.units[act.key];
+      if (isBaseUnit(act.key)) c.removedUnits = [...new Set([...(c.removedUnits || []), act.key])];
+      loadContent(s.content);
+      L(`${u!.name} was struck from the ${u!.faction} roster (GM)`);
+      return;
+    }
+    case "gm.saveBuilding": {
+      const b = act.building;
+      if (act.key === "barracks") fail("Barracks follows its own rules; change its costs under Economy.");
+      if (act.key && !BLD[act.key]) fail("No such building.");
+      const name = b.n.trim() || fail("Give the building a name.");
+      const twin = Object.entries(BLD).find(([k, x]) => k !== act.key && x.n.toLowerCase() === name!.toLowerCase());
+      if (twin) fail(`There is already a building called ${twin[1].n} — edit that one instead.`);
+      const key = act.key || freeKey(name!, (k) => !!BLD[k] || k === "barracks");
+      const c = content(s);
+      (c.buildings ??= {})[key] = { n: name!, tip: (b.tip || "").trim(), levels: b.levels.map((l) => [l[0], l[1]] as [number, number]) };
+      loadContent(s.content);
+      L(act.key ? `The GM revised the ${name} building` : `A new building can be raised: ${name}`);
+      return;
+    }
+    case "gm.removeBuilding": {
+      const b = BLD[act.key] || fail("No such building.");
+      if (isBaseBuilding(act.key)) fail("Built-in buildings cannot be removed; edit them instead.");
+      const where = s.provinces.filter((p) => p.bld.includes(act.key) || p.queue.some((j) => j.key === act.key) || p.available.some((x) => x.key === act.key));
+      if (where.length) fail(`${b!.n} is built, queued or allowed in ${where.length} province(s): ${where.slice(0, 5).map((p) => p.id).join(", ")}.`);
+      delete content(s).buildings?.[act.key];
+      loadContent(s.content);
+      L(`The ${b!.n} building was withdrawn (GM)`);
+      return;
+    }
+    case "gm.resetContent": {
+      const c = content(s);
+      if (act.kind === "unit") {
+        if (!isBaseUnit(act.key)) fail("Only built-in units can be reset.");
+        if (c.units) delete c.units[act.key];
+        if (c.removedUnits) c.removedUnits = c.removedUnits.filter((k) => k !== act.key);
+      } else {
+        if (!isBaseBuilding(act.key)) fail("Only built-in buildings can be reset.");
+        if (c.buildings) delete c.buildings[act.key];
+      }
+      loadContent(s.content);
+      L(`The GM restored the original ${act.kind === "unit" ? UNITS[act.key]?.name : BLD[act.key]?.n}`);
+      return;
+    }
+    case "gm.setEconomy": {
+      const allowed = { settlementCost: ["1", "2", "3", "4"], settlementRevenue: ["0", "1", "2", "3", "4"], barracksCost: ["2", "3", "4"], barracksUpkeep: ["1", "2", "3", "4"] };
+      for (const [k, keys] of Object.entries(allowed)) {
+        const rec = act[k as keyof typeof allowed];
+        if (rec) for (const t of Object.keys(rec)) if (!keys.includes(t)) fail(`${k}: no level ${t}.`);
+      }
+      const oldRevenue = { ...SETTLEMENT_REVENUE };
+      const e = (content(s).economy ??= {});
+      if (act.upkeepDiscount !== undefined) {
+        e.upkeepDiscount = act.upkeepDiscount / 100;
+        L(`Upkeep changes: realms now pay ${100 - act.upkeepDiscount}% of nominal army and Barracks upkeep`, "turn");
+      }
+      for (const k of Object.keys(allowed) as (keyof typeof allowed)[]) if (act[k]) e[k] = { ...(e[k] || {}), ...act[k] };
+      loadContent(s.content);
+      if (act.settlementRevenue && act.applyRevenue) {
+        // Provinces still at their tier's old standard revenue follow the new table; hand-set values are kept.
+        let n = 0;
+        for (const p of s.provinces) if (p.playable && p.value === oldRevenue[p.tier] && SETTLEMENT_REVENUE[p.tier] !== p.value) { p.value = SETTLEMENT_REVENUE[p.tier]; n++; }
+        L(`Settlement revenue revised: ${n} province(s) now yield the new amounts`, "turn");
+      } else if (act.settlementRevenue || act.settlementCost || act.barracksCost || act.barracksUpkeep) L("The GM revised settlement and Barracks costs", "");
       return;
     }
     case "gm.editProvince": {
@@ -569,6 +703,29 @@ export function applyLoss(a: Army, men: number): string[] {
   }
   syncMen(a);
   return lost;
+}
+
+const content = (s: GameState): Content => (s.content ??= {});
+function setRoster(s: GameState, fid: string, roster: string | null) {
+  const c = content(s);
+  c.rosterOf ??= {};
+  if (roster && roster.trim()) c.rosterOf[fid] = roster.trim();
+  else delete c.rosterOf[fid];
+  loadContent(s.content);
+}
+function setEmblem(s: GameState, fid: string, url: string | null) {
+  const c = content(s);
+  c.emblems ??= {};
+  if (url) c.emblems[fid] = url;
+  else delete c.emblems[fid];
+  loadContent(s.content);
+}
+/** A lowercase key from a name that `taken` does not already use. */
+function freeKey(name: string, taken: (k: string) => boolean) {
+  const base = name.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 70) || "item";
+  let k = base;
+  for (let i = 2; taken(k); i++) k = `${base}_${i}`;
+  return k;
 }
 
 function pick<T extends object, K extends keyof T>(o: T, keys: K[]): Partial<T> {

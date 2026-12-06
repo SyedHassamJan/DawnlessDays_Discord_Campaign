@@ -1,11 +1,12 @@
 "use client";
 import { useCallback, useRef, useState, type ReactNode } from "react";
+import { EMBLEMS } from "@tdd/rules";
 
 export const fmt = (n: number) => Math.round(n).toLocaleString("en");
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 export const emblem = (fid: string, size = 22) => (
   // eslint-disable-next-line @next/next/no-img-element
-  <img className="emblem" src={`/emblems/${slug(fid)}.png`} width={size} height={size} alt="" onError={(e) => { (e.target as HTMLImageElement).style.visibility = "hidden"; }} />
+  <img className="emblem" src={EMBLEMS[fid] || `/emblems/${slug(fid)}.png`} width={size} height={size} alt="" onError={(e) => { (e.target as HTMLImageElement).style.visibility = "hidden"; }} />
 );
 
 export interface Toast { id: number; text: string; kind: "ok" | "err" }

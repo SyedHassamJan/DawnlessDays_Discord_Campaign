@@ -102,6 +102,40 @@ export interface GameState {
   allies: string[];
   truces: Record<string, number>;
   nextArmyId: number;
+  /** The GM's additions and edits to units, rosters, buildings, emblems and economy numbers. */
+  content?: Content;
+}
+
+/** A building in editable form. levels[i] = [cost to build (i = 0) or upgrade to level i+1, revenue per season at level i+1]. */
+export interface BuildingDef {
+  n: string;
+  tip?: string;
+  levels: [number, number][];
+}
+
+export interface Content {
+  /** Units added or edited by the GM, by key (replacing the built-in unit with that key). */
+  units?: Record<string, Unit>;
+  /** Built-in units the GM removed. */
+  removedUnits?: string[];
+  /** Which roster a realm recruits from, when it is not the realm's own id. */
+  rosterOf?: Record<string, string>;
+  /** Buildings added or edited by the GM, by key. */
+  buildings?: Record<string, BuildingDef>;
+  /** Uploaded emblem URL by realm id. */
+  emblems?: Record<string, string>;
+  economy?: {
+    /** Share of nominal army and Barracks upkeep that realms do not pay (0 = full upkeep, 0.8 = pay 20 %). */
+    upkeepDiscount?: number;
+    /** Cost to upgrade a settlement to tier N (1–4). */
+    settlementCost?: Record<string, number>;
+    /** Revenue per season of a settlement of tier N (0–4). */
+    settlementRevenue?: Record<string, number>;
+    /** Cost to upgrade Barracks to level N (2–4). */
+    barracksCost?: Record<string, number>;
+    /** Nominal upkeep of Barracks level N (1–4). */
+    barracksUpkeep?: Record<string, number>;
+  };
 }
 
 export interface LogLine {
@@ -133,5 +167,8 @@ export interface Unit {
   class: string;
   missile: boolean;
   mounted: boolean;
+  /** Other rosters that may also recruit this unit. */
   rosters?: string[];
+  /** Uploaded picture (/media/<id>). */
+  img?: string;
 }

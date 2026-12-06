@@ -134,7 +134,7 @@ function Works({ state, pid, can, gm, act }: { state: GameState; pid: string; ca
             {mine && !queued && k === "barracks" && bl < 4 && (
               <button className="btn xs" onClick={() => act({ type: "upgradeBarracks", province: pid })}>Upgrade · {fmt(BARRACKS_UPGRADE_COST[bl + 1])}</button>
             )}
-            {mine && !queued && lvl > 0 && lvl < 5 && (
+            {mine && !queued && lvl > 0 && lvl < TRADE[k].l.length && (
               <button className="btn xs" onClick={() => act({ type: "upgradeTrade", province: pid, key: k })}>Upgrade · {fmt(TRADE[k].l[lvl][0])}</button>
             )}
           </div>

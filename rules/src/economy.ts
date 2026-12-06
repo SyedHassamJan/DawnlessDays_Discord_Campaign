@@ -1,4 +1,4 @@
-import { BARRACKS_UPKEEP, CODEX, TRADE, UNITS, UPKEEP_DISCOUNT, ZEAL_MAX } from "./data";
+import { BARRACKS_UPKEEP, CODEX, RATES, TRADE, UNITS, ZEAL_MAX } from "./data";
 import type { Army, Faction, GameState, Province, Unit } from "./types";
 
 export const pairKey = (a: string, b: string) => [a, b].sort().join("|");
@@ -18,7 +18,7 @@ export function playerFactions(s: GameState): string[] {
 
 export const effMove = (p: Province) => (p.bld.includes("road") ? 1 : p.move);
 export const barracksLevel = (p?: Province) => (p && p.bld.includes("barracks") ? Math.max(1, p.bldLevel.barracks || 1) : 0);
-export const tradeLevel = (p: Province, key: string) => (TRADE[key] && p.bld.includes(key) ? Math.max(1, Math.min(5, p.bldLevel[key] || 1)) : 0);
+export const tradeLevel = (p: Province, key: string) => (TRADE[key] && p.bld.includes(key) ? Math.max(1, Math.min(TRADE[key].l.length, p.bldLevel[key] || 1)) : 0);
 export const tradeRevenue = (p: Province, key: string) => {
   const l = tradeLevel(p, key);
   return l ? TRADE[key].l[l - 1][1] : 0;
@@ -52,7 +52,9 @@ export function armyUpkeepFull(a: Army) {
   }
   return Math.round(a.men * 2.1);
 }
-export const armyUpkeep = (a: Army) => Math.round(armyUpkeepFull(a) * (1 - UPKEEP_DISCOUNT));
+/** Share of nominal upkeep realms actually pay (GM setting, 0.2 by default). */
+export const upkeepPaid = () => 1 - RATES.upkeepDiscount;
+export const armyUpkeep = (a: Army) => Math.round(armyUpkeepFull(a) * upkeepPaid());
 export const barracksUpkeep = (p: Province) => (p.bld.includes("barracks") ? BARRACKS_UPKEEP[barracksLevel(p)] || 0 : 0);
 
 /* ---------- income ---------- */
@@ -83,7 +85,7 @@ export function incomeOf(s: GameState, fid: string): { rows: IncomeRow[]; total:
 }
 export function upkeepOf(s: GameState, fid: string) {
   const armies = s.armies.filter((a) => a.faction === fid).reduce((t, a) => t + armyUpkeep(a), 0);
-  const barracks = owned(s, fid).reduce((t, p) => t + Math.round(barracksUpkeep(p) * (1 - UPKEEP_DISCOUNT)), 0);
+  const barracks = owned(s, fid).reduce((t, p) => t + Math.round(barracksUpkeep(p) * upkeepPaid()), 0);
   return { armies, barracks, total: armies + barracks };
 }
 /** Informational host cap (not enforced, as in the legacy game). */

@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { applyPatch, type Action, type Actor, type ClientMessage, type GameState, type LogEntry, type ServerMessage } from "@tdd/rules";
+import { applyPatch, type Action, type Actor, type ClientMessage, type GameState, type LogEntry, type OnlineUser, type ServerMessage } from "@tdd/rules";
 
 export type Status = "connecting" | "open" | "closed" | "unavailable";
 
@@ -9,7 +9,7 @@ export interface Campaign {
   state: GameState | null;
   you: Actor;
   log: LogEntry[];
-  online: string[];
+  online: OnlineUser[];
   /** Resolves when the server accepts the action; rejects with its reason. */
   act: (a: Action) => Promise<void>;
   undo: () => Promise<void>;
@@ -21,7 +21,7 @@ export function useCampaign(): Campaign {
   const [state, setState] = useState<GameState | null>(null);
   const [you, setYou] = useState<Actor>({ role: "spectator" });
   const [log, setLog] = useState<LogEntry[]>([]);
-  const [online, setOnline] = useState<string[]>([]);
+  const [online, setOnline] = useState<OnlineUser[]>([]);
   const ws = useRef<WebSocket | null>(null);
   const seq = useRef(1);
   const pending = useRef(new Map<number, { ok: (v?: unknown) => void; fail: (e: Error) => void }>());

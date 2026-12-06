@@ -115,8 +115,6 @@ interface Snap { id: number; turn: number; label: string; created_at: string }
 function Admin({ s, toast }: { s: GameState | null; toast: Props["toast"] }) {
   const [users, setUsers] = useState<UserRow[]>([]);
   const [snaps, setSnaps] = useState<Snap[]>([]);
-  const [pwFaction, setPwFaction] = useState("");
-  const [pw, setPw] = useState("");
   const call = async (path: string, body?: unknown) => {
     const r = await fetch(path, body === undefined ? undefined : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     const j = await r.json().catch(() => ({}));
@@ -132,8 +130,7 @@ function Admin({ s, toast }: { s: GameState | null; toast: Props["toast"] }) {
 
   return (
     <section>
-      <h3>Players</h3>
-      <p className="hint">Players appear here after their first Discord login. Pick their realm.</p>
+      {users.length > 0 && <h3>Discord players</h3>}
       {users.map((u) => (
         <div key={u.discord_id} className="row">
           <span title={u.discord_id}>{u.username}</span>
@@ -147,17 +144,8 @@ function Admin({ s, toast }: { s: GameState | null; toast: Props["toast"] }) {
         </div>
       ))}
 
-      <h3>Realm passwords</h3>
-      <p className="hint">For players who would rather not use Discord. Leave the password empty to remove it.</p>
-      <div className="row wrap">
-        <select value={pwFaction} onChange={(e) => setPwFaction(e.target.value)}>
-          <option value="">Realm…</option>
-          {s?.factions.filter((f) => !f.npc).map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
-          <option value="__gm__">GM password</option>
-        </select>
-        <input type="password" placeholder="new password (8+ chars)" value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="new-password" />
-        <button className="btn sm" disabled={!pwFaction} onClick={() => run(call("/api/admin/password", { faction: pwFaction, password: pw || null }).then(() => setPw("")), pw ? "Password set" : "Password removed")}>Save</button>
-      </div>
+      <h3>Realms, rosters &amp; passwords</h3>
+      <p className="hint">Create realms, edit rosters and buildings, change upkeep, and manage passwords and who is online in <b>⚒ Workshop</b> (top bar).</p>
 
       <h3>Data</h3>
       <div className="row wrap">

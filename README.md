@@ -31,6 +31,18 @@ orders ──(all realms End turn │ GM "Resolve orders now" │ deadline passe
 - **Review:** players are locked. The GM records battles (losses come off the cheapest regiments first, and the losers retreat), occupies, besieges, completes or declines construction, then approves the season.
 - **Approve season:** occupations annex, siege clocks tick, income, upkeep (20 %), Zeal, truces, and the clock advances. A gzip snapshot of the finished season goes to D1.
 
+## GM Workshop
+
+The **⚒ Workshop** button (GM only, top bar) opens a full-screen section:
+
+- **Realms:** create a realm with its name, map colour, treasury, uploaded emblem and roster (its own, or another realm's). Mark it **Human** (players log in; it appears under “Choose your realm” once it has a password) or **AI** (rebels, raiders, event armies: hidden from the login list and never waited for). Edit or delete realms.
+- **Rosters & units:** every roster and its units. Add units (name, tier, type, men, cost, upkeep, mounted/missile, picture, other rosters that may recruit it), edit built-in ones (with Reset to the original), and remove unused ones.
+- **Buildings:** add buildings with up to 5 levels, each with a cost and revenue per season, and edit the built-in ones. Make them available in a province from its GM tools.
+- **Economy:** the global upkeep slider (default: realms pay 20 %; “Normal” = 100 %) with a per-realm preview, plus settlement upgrade costs and revenue and Barracks costs and upkeep.
+- **Players & passwords:** who is online right now, who has ended their turn, password status and last login per realm. Generate passwords one at a time or for every realm without one (shown once, to copy), set your own, remove, and change the GM password.
+
+These changes are stored in the campaign state (`content`), so they sync live, save with snapshots and exports, and can be undone. Pictures are shrunk in the browser, checked by their bytes on the server (PNG, JPEG or WebP only, 512 KB at most) and kept in D1, served at `/media/<id>`.
+
 The GM can override anything at any time: move any host anywhere, edit realms and provinces, set a deadline, force-ready or reopen a realm, undo the last 30 GM actions, restore a season snapshot, and import or export the full state.
 
 ## Security
@@ -86,6 +98,7 @@ Open http://127.0.0.1:8787, log in as Game Master, and set realm passwords in th
 ```sh
 GM_PASSWORD=... GONDOR_PASSWORD=... MORDOR_PASSWORD=... node scripts/e2e.mjs http://127.0.0.1:8787
 GM_PASSWORD=... MORDOR_PASSWORD=... node scripts/security-e2e.mjs http://127.0.0.1:8787
+GM_PASSWORD=... GONDOR_PASSWORD=... node scripts/workshop-e2e.mjs http://127.0.0.1:8787
 ```
 
 ### Production (Cloudflare, free plan)
@@ -97,7 +110,9 @@ GM_PASSWORD=... MORDOR_PASSWORD=... node scripts/security-e2e.mjs http://127.0.0
 5. **Discord login (optional):** create an application at https://discord.com/developers/applications and add the redirect `https://<your-worker-host>/auth/discord/callback`. Put the client id in `DISCORD_CLIENT_ID` in `wrangler.jsonc`, then run `npx wrangler secret put DISCORD_CLIENT_SECRET`. Put your own Discord user id in `GM_DISCORD_IDS`.
 6. `npm run deploy` from the repo root.
 7. Set the GM password with `hash-password.mjs` and `npx wrangler d1 execute tdd --remote --command "..."`, then run `GM_PASSWORD=... node scripts/seed.mjs https://<your-worker-host>`.
-8. Players log in with Discord once. The GM then assigns each one a realm in **GM → Players**, or gives them a realm password.
+8. Apply new migrations after updates with `npm run db:migrate:remote` (from `worker/`) before `npm run deploy`.
+9. Realm passwords: ⚒ Workshop → Players & passwords, or `node scripts/generate-realm-passwords.mjs <site> <passwords.txt> <hashes.sql>` then `npx wrangler d1 execute tdd --remote --file <hashes.sql>`. Keep the passwords file out of git.
+10. Players log in with Discord once. The GM then assigns each one a realm in **GM → Players**, or gives them a realm password.
 
 ### Optional: R2 for snapshots
 
@@ -112,5 +127,6 @@ Without R2, season snapshots (gzip, about 20 KB each) are stored in D1, which is
 - Zeal actions for players (declare war, raid, entrench, crusade): the GM applies them for now.
 - Codex browser, the army planner (`RQ1` codes) and the Attila `.army_setup` export.
 - The turn-map timeline, which could be built from the D1 season snapshots plus `data/turnlog-archive.json`.
-- Emblems for Balcoth, Beorings, Eotheod and GreenWood (none in the legacy assets).
+- Emblems for Balcoth, Beorings, Eotheod and GreenWood: upload them in ⚒ Workshop → Realms.
+- Uploaded pictures that are no longer used are not cleaned up automatically (they are small).
 - Settlement-tier map icons, province search, and touch pinch-zoom.

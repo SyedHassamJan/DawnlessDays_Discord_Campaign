@@ -1,6 +1,6 @@
 "use client";
 import { useMemo, useState } from "react";
-import { ARMY_CAP, CODEX, barracksLevel, canServe, fac, prov, unitsCost, type Action, type Army, type GameState } from "@tdd/rules";
+import { ARMY_CAP, CODEX, barracksLevel, canServe, fac, prov, unitsCost, upkeepPaid, type Action, type Army, type GameState } from "@tdd/rules";
 import { fmt, Modal } from "./ui";
 
 /** Pick regiments for a new host at `at`, or to reinforce `army`. The server re-checks everything. */
@@ -19,7 +19,10 @@ export default function RecruitDialog({ state, at, army, gm, act, onClose }: {
   const units = useMemo(() => CODEX.units
     .filter((u) => (showAll || canServe(u, fid)) && (gm || u.tier <= level))
     .filter((u) => !q || u.name.toLowerCase().includes(q.toLowerCase()))
-    .sort((a, b) => a.tier - b.tier || a.cost - b.cost), [fid, level, gm, showAll, q]);
+    .sort((a, b) => a.tier - b.tier || a.cost - b.cost),
+    // CODEX follows state.content (GM roster edits)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [fid, level, gm, showAll, q, state.content]);
   const cost = army?.holy ? 0 : unitsCost(picked);
   const count = (k: string) => picked.filter((x) => x === k).length;
 
@@ -44,8 +47,9 @@ export default function RecruitDialog({ state, at, army, gm, act, onClose }: {
           <tbody>
             {units.map((u) => (
               <tr key={u.key} className={canServe(u, fid) ? "" : "foreign"}>
-                <td>{u.name}{u.mounted ? " 🐎" : ""}{u.missile ? " 🏹" : ""}</td>
-                <td>{u.tier}</td><td>{u.men}</td><td>{fmt(u.cost)}</td><td>{fmt(u.upkeep * 0.2)}</td>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <td>{u.img && <img className="unit-img" src={u.img} alt="" />}{u.name}{u.mounted ? " 🐎" : ""}{u.missile ? " 🏹" : ""}</td>
+                <td>{u.tier}</td><td>{u.men}</td><td>{fmt(u.cost)}</td><td>{fmt(u.upkeep * upkeepPaid())}</td>
                 <td className="nowrap">
                   {count(u.key) > 0 && <button className="btn xs" onClick={() => { const i = picked.lastIndexOf(u.key); setPicked(picked.filter((_, j) => j !== i)); }}>−</button>}
                   {count(u.key) > 0 && <b> {count(u.key)} </b>}

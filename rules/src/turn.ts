@@ -1,5 +1,5 @@
-import { armyUpkeep, atWar, barracksUpkeep, fac, incomeOf, prov, zealCap } from "./economy";
-import { UPKEEP_DISCOUNT } from "./data";
+import { armyUpkeep, atWar, barracksUpkeep, fac, incomeOf, prov, upkeepPaid, zealCap } from "./economy";
+import { loadContent } from "./data";
 import { SEASONS, type Contest, type GameState, type LogLine } from "./types";
 
 type Log = (txt: string, kind?: LogLine["kind"], only?: string) => void;
@@ -21,6 +21,7 @@ export function loseCapitalIfNeeded(s: GameState, prevOwner: string | null, newO
  * swapped places with an enemy (they would have met on the road), and invasions of undefended ground.
  */
 export function resolveOrders(s: GameState, log: Log) {
+  loadContent(s.content);
   const moving = s.armies.filter((a) => a.order);
   const contested: Contest[] = [];
   const seen = new Set<string>();
@@ -64,6 +65,7 @@ export function resolveOrders(s: GameState, log: Log) {
 
 /** Review phase → next season: occupations annex, sieges tick, income and upkeep, zeal, truces, clock. */
 export function resolveSeason(s: GameState, log: Log) {
+  loadContent(s.content);
   const events: [string, LogLine["kind"]][] = [];
   const ev = (txt: string, kind: LogLine["kind"] = "") => events.push([txt, kind]);
 
@@ -95,7 +97,7 @@ export function resolveSeason(s: GameState, log: Log) {
   for (const f of s.factions) {
     let upkeep = s.provinces
       .filter((p) => p.playable && p.owner === f.id && !p.occ)
-      .reduce((t, p) => t + Math.round(barracksUpkeep(p) * (1 - UPKEEP_DISCOUNT)), 0);
+      .reduce((t, p) => t + Math.round(barracksUpkeep(p) * upkeepPaid()), 0);
     for (const a of s.armies) if (a.faction === f.id) upkeep += armyUpkeep(a);
     f.treasury += (gain[f.id] || 0) - upkeep;
     if (f.treasury < 0) {

@@ -1,15 +1,12 @@
 import codexJson from "../data/codex.json";
 import buildingsJson from "../data/buildings.json";
-import type { Unit } from "./types";
+import type { BuildingDef, Content, Unit } from "./types";
 
 export interface TradeBuilding { n: string; note?: string; l: [number, number][] }
 export interface StdBuilding { n: string; cost: number; tip: string }
 
-export const CODEX = codexJson as { cap: number; rosterOf: Record<string, string>; units: Unit[] };
-export const UNITS: Record<string, Unit> = Object.fromEntries(CODEX.units.map((u) => [u.key, u]));
-/** Most regiments in one host. */
-export const ARMY_CAP = CODEX.cap || 20;
-
+/* ---------------- built-in data (from the legacy campaign) ---------------- */
+const BASE_CODEX = codexJson as { cap: number; rosterOf: Record<string, string>; units: Unit[] };
 const B = buildingsJson as unknown as {
   standard: Record<string, StdBuilding>;
   trade: Record<string, TradeBuilding>;
@@ -19,15 +16,95 @@ const B = buildingsJson as unknown as {
   barracksUpgradeCost: Record<string, number>;
   barracksUpkeep: Record<string, number>;
 };
-export const BLD = B.standard;
-export const TRADE = B.trade;
-export const SETTLEMENT_UPGRADE = B.settlementUpgrade;
-export const SETTLEMENT_REVENUE = B.settlementRevenue;
-export const GARRISON = B.garrison;
-export const BARRACKS_UPGRADE_COST = B.barracksUpgradeCost;
-export const BARRACKS_UPKEEP = B.barracksUpkeep;
-
-/** Every realm pays only 20 % of nominal upkeep (armies and barracks). Changed by hand, never automatically. */
-export const UPKEEP_DISCOUNT = 0.8;
+/** Default share of nominal upkeep (armies and Barracks) that realms do NOT pay. */
+export const DEFAULT_UPKEEP_DISCOUNT = 0.8;
 export const ZEAL_MAX = 10;
 export const TIER_NAMES = ["Village", "Unfortified town", "Fortified city · small", "Fortified city · large", "Grand city"];
+export const UNIT_CLASSES: Record<string, string> = {
+  inf_mel: "Melee infantry", inf_spr: "Spear infantry", inf_pik: "Pike infantry", inf_mis: "Missile infantry",
+  cav_shk: "Shock cavalry", cav_mis: "Missile cavalry", art: "Artillery / monster", com: "Commander",
+};
+/** Most regiments in one host. */
+export const ARMY_CAP = BASE_CODEX.cap || 20;
+export const GARRISON = B.garrison;
+
+/*
+ * ---------------- live tables ----------------
+ * The GM can add and edit units, rosters, buildings and economy numbers during the campaign. Those
+ * changes live in `GameState.content` (so they sync, save and undo with everything else), and
+ * `loadContent` folds them over the built-in data into the tables below. The objects keep their
+ * identity, so every module that imported them sees the current values.
+ * Call `loadContent(state.content)` before using the tables for a state; the rules do this themselves
+ * in applyAction / resolveOrders / resolveSeason, and the web client on every render.
+ */
+export const CODEX: { cap: number; rosterOf: Record<string, string>; units: Unit[] } = { cap: ARMY_CAP, rosterOf: {}, units: [] };
+export const UNITS: Record<string, Unit> = {};
+export const BLD: Record<string, StdBuilding> = {};
+export const TRADE: Record<string, TradeBuilding> = {};
+export const SETTLEMENT_UPGRADE: Record<string, { cost: number; n: string; revenue: number }> = {};
+export const SETTLEMENT_REVENUE: Record<string, number> = {};
+export const BARRACKS_UPGRADE_COST: Record<string, number> = {};
+export const BARRACKS_UPKEEP: Record<string, number> = {};
+/** Uploaded emblems by realm id (otherwise /emblems/<slug>.png). */
+export const EMBLEMS: Record<string, string> = {};
+export const RATES = { upkeepDiscount: DEFAULT_UPKEEP_DISCOUNT };
+
+const reset = <T>(target: Record<string, T>, src: Record<string, T>) => {
+  for (const k of Object.keys(target)) delete target[k];
+  Object.assign(target, structuredClone(src));
+};
+
+/** The built-in definition of a building, in the editable form. */
+export function baseBuilding(key: string): BuildingDef | undefined {
+  const std = B.standard[key], tr = B.trade[key];
+  if (!std && !tr) return undefined;
+  return { n: (std || tr).n, tip: std?.tip || "", levels: tr ? tr.l.map((x) => [x[0], x[1]] as [number, number]) : [[std.cost, 0]] };
+}
+export const isBaseBuilding = (key: string) => !!(B.standard[key] || B.trade[key]);
+export const isBaseUnit = (key: string) => BASE_CODEX.units.some((u) => u.key === key);
+
+let loaded: string | null = null;
+export function loadContent(c: Content | undefined) {
+  const key = JSON.stringify(c ?? null);
+  if (key === loaded) return;
+  loaded = key;
+  const removed = new Set(c?.removedUnits || []);
+  const units = new Map(BASE_CODEX.units.map((u) => [u.key, u]));
+  for (const [k, u] of Object.entries(c?.units || {})) units.set(k, { ...u, key: k });
+  CODEX.units = [...units.values()].filter((u) => !removed.has(u.key));
+  reset(UNITS, Object.fromEntries(CODEX.units.map((u) => [u.key, u])));
+  reset(CODEX.rosterOf, { ...BASE_CODEX.rosterOf, ...(c?.rosterOf || {}) });
+
+  reset(BLD, B.standard);
+  reset(TRADE, B.trade);
+  for (const [k, b] of Object.entries(c?.buildings || {})) {
+    BLD[k] = { n: b.n, cost: b.levels[0][0], tip: b.tip || "" };
+    // A building with revenue or more than one level is a "trade" building: levelled, with income per level.
+    if (b.levels.length > 1 || b.levels.some((l) => l[1] > 0)) TRADE[k] = { n: b.n, l: b.levels.map((l) => [l[0], l[1]]) };
+    else delete TRADE[k];
+  }
+
+  const e = c?.economy || {};
+  reset(SETTLEMENT_UPGRADE, B.settlementUpgrade);
+  reset(SETTLEMENT_REVENUE, B.settlementRevenue);
+  reset(BARRACKS_UPGRADE_COST, B.barracksUpgradeCost);
+  reset(BARRACKS_UPKEEP, B.barracksUpkeep);
+  for (const [t, v] of Object.entries(e.settlementCost || {})) if (SETTLEMENT_UPGRADE[t]) SETTLEMENT_UPGRADE[t].cost = v;
+  for (const [t, v] of Object.entries(e.settlementRevenue || {})) {
+    SETTLEMENT_REVENUE[t] = v;
+    if (SETTLEMENT_UPGRADE[t]) SETTLEMENT_UPGRADE[t].revenue = v;
+  }
+  Object.assign(BARRACKS_UPGRADE_COST, e.barracksCost || {});
+  Object.assign(BARRACKS_UPKEEP, e.barracksUpkeep || {});
+  RATES.upkeepDiscount = e.upkeepDiscount ?? DEFAULT_UPKEEP_DISCOUNT;
+
+  reset(EMBLEMS, c?.emblems || {});
+}
+loadContent(undefined);
+
+/** Roster names: every unit's roster, plus each realm's own (which may still be empty). */
+export function rosterNames(factionIds: string[] = []): string[] {
+  const names = new Set(CODEX.units.map((u) => u.faction));
+  for (const f of factionIds) names.add(CODEX.rosterOf[f] || f);
+  return [...names].sort((a, b) => a.localeCompare(b));
+}
