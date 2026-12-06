@@ -76,10 +76,16 @@ const level = (keys: string[]): Check => (v, p) => {
   for (const k of Object.keys(r)) if (!keys.includes(k)) bad(p, `no level ${k}`);
   return r;
 };
+/** A non-negative amount with at most two decimals (built-in upkeep is often x.5). */
+const amount: Check = (v, p) => {
+  if (typeof v !== "number" || !Number.isFinite(v) || v < 0 || v > 1_000_000) bad(p, "must be between 0 and 1000000");
+  if (Math.round((v as number) * 100) !== (v as number) * 100) bad(p, "at most two decimals");
+  return v;
+};
 const unit = obj({
-  name, faction: roster, tier: int(1, 5), cost: money, upkeep: money, men: int(1, 10_000),
+  name, faction: roster, tier: int(1, 5), cost: money, upkeep: amount, men: int(1, 10_000),
   class: oneOf("inf_mel", "inf_spr", "inf_pik", "inf_mis", "cav_shk", "cav_mis", "art", "com"),
-  missile: bool, mounted: bool, rosters: opt(arr(roster, 20)), img: opt(media),
+  missile: bool, mounted: bool, rosters: opt(arr(roster, 20)), img: opt(media), general: opt(bool), recruitable: opt(bool),
 });
 const building = obj({ n: name, tip: opt(str(200)), levels: arr(arr(money, 3, 2), 5, 1) });
 const small = int(-99, 99);

@@ -96,6 +96,24 @@ await sleep(300);
 check(watcher.state.armies.find((a) => a.id === host.id).fort === true && gondor.state.factions.find((f) => f.id === "Gondor").zeal === 7, "everyone sees the fort; Gondor's Zeal drops by 3");
 check((await watcher.send({ type: "zeal", act: "crusade" })).t === "error", "spectators cannot spend Zeal");
 
+/* ---- generals, GM-only units, painting ---- */
+const gp = gondor.state.provinces.find((p) => p.owner === "Gondor" && !p.occ);
+check((await gm.send({ type: "gm.editProvince", province: gp.id, patch: { bld: [...new Set([...gp.bld, "barracks"])], bldLevel: { ...gp.bldLevel, barracks: 1 } } })).t === "ack", `GM sets ${gp.id} to Barracks I`);
+check((await gm.send({ type: "gm.saveUnit", unit: { name: "Test Marshal", faction: "Gondor", tier: 4, cost: 100, upkeep: 50, men: 40, class: "com", missile: false, mounted: true, general: true } })).t === "ack", "GM adds a tier-4 general");
+check((await gm.send({ type: "gm.saveUnit", unit: { name: "Test Oliphaunt", faction: "Gondor", tier: 1, cost: 100, upkeep: 50, men: 40, class: "inf_mel", missile: false, mounted: false, recruitable: false } })).t === "ack", "GM adds a GM-only unit");
+await sleep(300);
+const keyOf = (n) => Object.entries(gondor.state.content.units).find(([, u]) => u.name === n)?.[0];
+const marshal = keyOf("Test Marshal"), oli = keyOf("Test Oliphaunt");
+check((await gondor.send({ type: "recruit", at: gp.id, units: [marshal] })).t === "ack", "Gondor raises the tier-4 general at Barracks I");
+const no = await gondor.send({ type: "recruit", at: gp.id, units: [oli] });
+check(no.t === "error" && /only the GM/.test(no.msg || no.error || JSON.stringify(no)), "Gondor cannot recruit the GM-only unit");
+check((await gm.send({ type: "gm.createArmy", faction: "Gondor", at: gp.id, units: [oli, marshal] })).t === "ack", "the GM raises a host with the GM-only unit");
+const free = gm.state.provinces.find((p) => p.playable && !p.owner);
+check((await gm.send({ type: "gm.editProvince", province: free.id, patch: { owner: "Gondor" } })).t === "ack", `GM paints ${free.id} for Gondor`);
+check((await gm.send({ type: "gm.editProvince", province: free.id, patch: { owner: null } })).t === "ack", "…and paints it back to no one");
+await sleep(300);
+check(watcher.state.provinces.find((p) => p.id === free.id).owner === null, "spectators see the painted owner live");
+
 /* ---- timeline ---- */
 await gm.send({ type: "gm.resolveOrders" });
 check((await gm.send({ type: "gm.approveTurn" })).t === "ack", "GM approves the season (snapshot for the timeline)");

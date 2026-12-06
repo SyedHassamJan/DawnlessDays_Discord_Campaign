@@ -194,4 +194,8 @@ export interface Unit {
   rosters?: string[];
   /** Uploaded picture (/media/<id>). */
   img?: string;
+  /** A general: may be raised at any Barracks level, whatever its tier (GM's choice per unit). */
+  general?: boolean;
+  /** false = players cannot recruit it; only the GM can put it in a host. */
+  recruitable?: boolean;
 }

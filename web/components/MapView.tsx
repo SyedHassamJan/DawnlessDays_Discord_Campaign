@@ -11,6 +11,10 @@ interface Props {
   /** Provinces the selected host can reach this season. */
   reach: Set<string> | null;
   onPick: (provinceId: string | null) => void;
+  /** Draw settlement icons (village → grand city) on each province. */
+  icons?: boolean;
+  /** Centre the map on this province; change n to centre again. */
+  focus?: { id: string; n: number } | null;
 }
 
 interface Base {
@@ -113,6 +117,33 @@ function paint(base: Base, s: GameState, mode: MapMode, out: HTMLCanvasElement) 
   out.getContext("2d")!.putImageData(img, 0, 0);
 }
 
+/** Small settlement icon: village, town, small fort, large fort, grand city. `u` = one icon unit in map pixels. */
+function drawSettlement(ctx: CanvasRenderingContext2D, x: number, y: number, tier: number, u: number) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.lineWidth = u * 0.28;
+  ctx.strokeStyle = "rgba(12,13,16,.9)";
+  ctx.fillStyle = tier >= 4 ? "#f0c45a" : tier >= 2 ? "#e9dfc6" : "#cfc6b0";
+  const tower = (cx: number, w: number, h: number) => {
+    // a tower with two merlons, standing on y = 0
+    ctx.beginPath();
+    ctx.moveTo(cx - w / 2, 0); ctx.lineTo(cx - w / 2, -h); ctx.lineTo(cx - w / 6, -h); ctx.lineTo(cx - w / 6, -h + w / 3);
+    ctx.lineTo(cx + w / 6, -h + w / 3); ctx.lineTo(cx + w / 6, -h); ctx.lineTo(cx + w / 2, -h); ctx.lineTo(cx + w / 2, 0); ctx.closePath();
+    ctx.fill(); ctx.stroke();
+  };
+  ctx.translate(0, u * 1.1);
+  if (tier <= 0) { ctx.beginPath(); ctx.arc(0, -u * 0.7, u * 0.55, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
+  else if (tier === 1) {
+    ctx.beginPath(); ctx.moveTo(-u, 0); ctx.lineTo(-u, -u * 1.1); ctx.lineTo(0, -u * 2); ctx.lineTo(u, -u * 1.1); ctx.lineTo(u, 0); ctx.closePath(); ctx.fill(); ctx.stroke();
+  } else if (tier === 2) tower(0, u * 1.5, u * 2.2);
+  else {
+    ctx.beginPath(); ctx.rect(-u * 1.5, -u * 1.3, u * 3, u * 1.3); ctx.fill(); ctx.stroke();
+    tower(-u * 1.5, u * 1.2, u * 2.3); tower(u * 1.5, u * 1.2, u * 2.3);
+    if (tier >= 4) tower(0, u * 1.3, u * 2.9);
+  }
+  ctx.restore();
+}
+
 function paintSelection(base: Base, s: GameState, selected: string | null, reach: Set<string> | null, out: HTMLCanvasElement) {
   const { W, H, pix } = base;
   out.width = W; out.height = H;
@@ -128,7 +159,7 @@ function paintSelection(base: Base, s: GameState, selected: string | null, reach
   ctx.putImageData(img, 0, 0);
 }
 
-export default function MapView({ state, mode, selected, reach, onPick }: Props) {
+export default function MapView({ state, mode, selected, reach, onPick, icons = true, focus }: Props) {
   const wrap = useRef<HTMLDivElement>(null);
   const cv = useRef<HTMLCanvasElement>(null);
   const mapCan = useRef<HTMLCanvasElement | null>(null);
@@ -243,6 +274,11 @@ export default function MapView({ state, mode, selected, reach, onPick }: Props)
       ctx.strokeStyle = "#ff5a3c"; ctx.lineWidth = 4 / z;
       ctx.beginPath(); ctx.arc(p.cx, p.cy, 26 / z, 0, Math.PI * 2); ctx.stroke();
     }
+    // Settlement icons: always in the settlement view, otherwise once zoomed in a little.
+    if (icons && (mode === "settlement" || z > 0.3)) {
+      const u = Math.max(3, Math.min(9, 5 / z));
+      for (const p of state.provinces) if (p.playable) drawSettlement(ctx, p.cx, p.cy - 30 / z, p.tier, u);
+    }
     // Labels when zoomed in.
     if (z > 0.45) {
       ctx.font = `600 ${11 / z}px Georgia, serif`;
@@ -253,13 +289,30 @@ export default function MapView({ state, mode, selected, reach, onPick }: Props)
         ctx.fillText(p.name, p.cx, p.cy - 10 / z);
       }
     }
-  }, [frame, base, state, reach]);
+  }, [frame, base, state, reach, icons, mode]);
+
+  // Centre on a province (province search).
+  useEffect(() => {
+    const el = wrap.current;
+    if (!focus || !base || !el) return;
+    const p = state.provinces.find((x) => x.id === focus.id);
+    if (!p) return;
+    const v = view.current;
+    v.z = Math.max(v.z, 0.9);
+    v.x = p.cx - el.clientWidth / v.z / 2;
+    v.y = p.cy - el.clientHeight / v.z / 2;
+    redraw();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focus, base]);
 
   // Pan / zoom / pick.
   useEffect(() => {
     const c = cv.current;
     if (!c || !base) return;
+    // Pointers currently down (mouse, pen or fingers). One = pan / tap, two = pinch-zoom.
+    const pts = new Map<number, { x: number; y: number }>();
     let down: { sx: number; sy: number; vx: number; vy: number; moved: boolean } | null = null;
+    let pinch: { d: number; z: number; wx: number; wy: number } | null = null;
     const clamp = () => {
       const v = view.current, el = wrap.current!;
       const zMin = Math.min(el.clientWidth / base.W, el.clientHeight / base.H) * 0.8;
@@ -267,20 +320,45 @@ export default function MapView({ state, mode, selected, reach, onPick }: Props)
       v.x = Math.max(-el.clientWidth / v.z / 2, Math.min(base.W - el.clientWidth / v.z / 2, v.x));
       v.y = Math.max(-el.clientHeight / v.z / 2, Math.min(base.H - el.clientHeight / v.z / 2, v.y));
     };
+    const two = () => { const [a, b] = [...pts.values()]; return { a, b, d: Math.hypot(a.x - b.x, a.y - b.y) || 1, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 }; };
     const onDown = (e: PointerEvent) => {
       c.setPointerCapture(e.pointerId);
-      down = { sx: e.clientX, sy: e.clientY, vx: view.current.x, vy: view.current.y, moved: false };
+      pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pts.size === 2) {
+        const { d, mx, my } = two(), rect = c.getBoundingClientRect(), v = view.current;
+        pinch = { d, z: v.z, wx: v.x + (mx - rect.left) / v.z, wy: v.y + (my - rect.top) / v.z };
+        down = null; // a pinch is never a tap
+      } else if (pts.size === 1) down = { sx: e.clientX, sy: e.clientY, vx: view.current.x, vy: view.current.y, moved: false };
     };
     const onMove = (e: PointerEvent) => {
+      if (!pts.has(e.pointerId)) return;
+      pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pinch && pts.size >= 2) {
+        const { d, mx, my } = two(), rect = c.getBoundingClientRect(), v = view.current;
+        v.z = pinch.z * (d / pinch.d);
+        clamp();
+        v.x = pinch.wx - (mx - rect.left) / v.z;
+        v.y = pinch.wy - (my - rect.top) / v.z;
+        clamp(); redraw();
+        return;
+      }
       if (!down) return;
       const dx = e.clientX - down.sx, dy = e.clientY - down.sy;
-      if (Math.abs(dx) + Math.abs(dy) > 4) down.moved = true;
+      if (Math.abs(dx) + Math.abs(dy) > 6) down.moved = true;
       if (!down.moved) return;
       view.current.x = down.vx - dx / view.current.z;
       view.current.y = down.vy - dy / view.current.z;
       clamp(); redraw();
     };
     const onUp = (e: PointerEvent) => {
+      pts.delete(e.pointerId);
+      if (pinch) {
+        if (pts.size < 2) pinch = null;
+        // keep panning with the finger that stays down
+        const rest = [...pts.values()][0];
+        down = rest ? { sx: rest.x, sy: rest.y, vx: view.current.x, vy: view.current.y, moved: true } : null;
+        return;
+      }
       if (down && !down.moved) {
         const rect = c.getBoundingClientRect(), v = view.current;
         const mx = Math.floor(v.x + (e.clientX - rect.left) / v.z), my = Math.floor(v.y + (e.clientY - rect.top) / v.z);
@@ -290,6 +368,7 @@ export default function MapView({ state, mode, selected, reach, onPick }: Props)
       }
       down = null;
     };
+    const onCancel = (e: PointerEvent) => { pts.delete(e.pointerId); if (pts.size < 2) pinch = null; if (!pts.size) down = null; };
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
       const rect = c.getBoundingClientRect(), v = view.current;
@@ -304,12 +383,14 @@ export default function MapView({ state, mode, selected, reach, onPick }: Props)
     c.addEventListener("pointerdown", onDown);
     c.addEventListener("pointermove", onMove);
     c.addEventListener("pointerup", onUp);
+    c.addEventListener("pointercancel", onCancel);
     c.addEventListener("wheel", onWheel, { passive: false });
     window.addEventListener("resize", onResize);
     return () => {
       c.removeEventListener("pointerdown", onDown);
       c.removeEventListener("pointermove", onMove);
       c.removeEventListener("pointerup", onUp);
+      c.removeEventListener("pointercancel", onCancel);
       c.removeEventListener("wheel", onWheel);
       window.removeEventListener("resize", onResize);
     };

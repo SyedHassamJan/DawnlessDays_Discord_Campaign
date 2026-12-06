@@ -237,6 +237,8 @@ function RostersTab({ s, act, toast }: { s: GameState; act: Act; toast: Toast })
                     {u.faction !== roster && !q && <span className="pill">shared · {u.faction}</span>}
                     {q && <span className="pill">{u.faction}</span>}
                     {edited && <span className="pill gold">{base ? "edited" : "new"}</span>}
+                    {u.general && <span className="pill human" title="Can be raised at any Barracks level">general</span>}
+                    {u.recruitable === false && <span className="pill ai" title="Only the GM can raise it">GM only</span>}
                   </td>
                   <td>{u.tier}</td><td className="dim small">{UNIT_CLASSES[u.class] || u.class}</td><td>{u.men}</td>
                   <td>{fmt(u.cost)}</td><td>{fmt(u.upkeep)} <span className="dim">({fmt(u.upkeep * paid)})</span></td>
@@ -271,14 +273,17 @@ function RostersTab({ s, act, toast }: { s: GameState; act: Act; toast: Toast })
 
 function UnitForm({ unit, roster, rosters, act, toast, onClose }: { unit?: Unit; roster: string; rosters: string[]; act: Act; toast: Toast; onClose: () => void }) {
   const [u, setU] = useState<Omit<Unit, "key">>(() => unit
-    ? { name: unit.name, faction: unit.faction, tier: unit.tier, cost: unit.cost, upkeep: unit.upkeep, men: unit.men, class: unit.class, missile: unit.missile, mounted: unit.mounted, rosters: unit.rosters || [], img: unit.img }
-    : { name: "", faction: roster, tier: 1, cost: 500, upkeep: 250, men: 120, class: "inf_mel", missile: false, mounted: false, rosters: [], img: undefined });
+    ? { name: unit.name, faction: unit.faction, tier: unit.tier, cost: unit.cost, upkeep: unit.upkeep, men: unit.men, class: unit.class, missile: unit.missile, mounted: unit.mounted, rosters: unit.rosters || [], img: unit.img, general: !!unit.general, recruitable: unit.recruitable !== false }
+    : { name: "", faction: roster, tier: 1, cost: 500, upkeep: 250, men: 120, class: "inf_mel", missile: false, mounted: false, rosters: [], img: undefined, general: false, recruitable: true });
   const set = <K extends keyof Omit<Unit, "key">>(k: K, v: Omit<Unit, "key">[K]) => setU((x) => ({ ...x, [k]: v }));
   const num = (k: "tier" | "cost" | "upkeep" | "men", min: number, max: number) => (e: React.ChangeEvent<HTMLInputElement>) =>
     set(k, Math.max(min, Math.min(max, Math.round(+e.target.value || 0))));
   const save = async () => {
-    const { img, rosters: shared, ...rest } = u;
-    const ok = await act({ type: "gm.saveUnit", ...(unit ? { key: unit.key } : {}), unit: { ...rest, ...(img ? { img } : {}), ...(shared?.length ? { rosters: shared } : {}) } },
+    const { img, rosters: shared, general, recruitable, ...rest } = u;
+    const ok = await act({
+      type: "gm.saveUnit", ...(unit ? { key: unit.key } : {}),
+      unit: { ...rest, ...(img ? { img } : {}), ...(shared?.length ? { rosters: shared } : {}), ...(general ? { general: true } : {}), ...(recruitable === false ? { recruitable: false } : {}) },
+    },
       unit ? `${u.name} saved` : `${u.name} added to ${u.faction}`);
     if (ok) onClose();
   };
@@ -300,10 +305,16 @@ function UnitForm({ unit, roster, rosters, act, toast, onClose }: { unit?: Unit;
         <Field label="Recruitment cost"><input type="number" min={0} value={u.cost} onChange={num("cost", 0, 1_000_000)} /></Field>
         <Field label="Upkeep per season (nominal)">
           <div className="row">
-            <input type="number" min={0} value={u.upkeep} onChange={num("upkeep", 0, 1_000_000)} />
+            <input type="number" min={0} step={0.5} value={u.upkeep} onChange={(e) => set("upkeep", Math.max(0, Math.min(1_000_000, Math.round((+e.target.value || 0) * 2) / 2)))} />
             <button className="btn xs ghost" title="Built-in units use half their cost" onClick={() => set("upkeep", Math.round(u.cost / 2))}>½ cost</button>
           </div>
           <span className="hint">Realms pay {Math.round((1 - RATES.upkeepDiscount) * 100)}% of this: {fmt(u.upkeep * (1 - RATES.upkeepDiscount))}.</span>
+        </Field>
+        <Field label="Recruitment" wide>
+          <label className="row"><input type="checkbox" checked={u.recruitable !== false} onChange={(e) => set("recruitable", e.target.checked)} />
+            Players may recruit it <span className="dim small">(off: only you can put it in a host)</span></label>
+          <label className="row"><input type="checkbox" checked={!!u.general} onChange={(e) => set("general", e.target.checked)} />
+            General: can be raised at <b>any</b> Barracks level <span className="dim small">(e.g. a Tier 4 commander from Barracks I)</span></label>
         </Field>
         <Field label="Traits">
           <div className="row">

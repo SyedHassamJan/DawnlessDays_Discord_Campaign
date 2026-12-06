@@ -175,3 +175,19 @@ input.num { width: 84px; } input.num.sm { width: 48px; }
 .timeline input[type=range] { flex: 1; accent-color: var(--brass); min-width: 80px; }
 .tl-label { min-width: 230px; font-size: 13px; }
 .banner.history { border-color: #6b8fc9; }
+
+/* Unit Codex & army planner */
+.plan-grid { display: grid; grid-template-columns: 1fr 240px; gap: 12px; }
+.plan-sum { background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 10px; align-self: start; }
+.plan-sum h3 { margin: 4px 0 8px; font-size: 13px; color: var(--brass); }
+.plan-sum select { width: 100%; }
+.kv { display: flex; justify-content: space-between; gap: 8px; padding: 2px 0; font-size: 13px; }
+@media (max-width: 700px) { .plan-grid { grid-template-columns: 1fr; } }
+
+/* Province search & GM brush */
+.search { position: relative; }
+.search input { width: 170px; }
+.search ul { position: absolute; z-index: 30; top: 100%; left: 0; right: 0; margin: 2px 0 0; padding: 2px; list-style: none; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; max-height: 50vh; overflow: auto; min-width: 220px; }
+.search li { padding: 5px 8px; cursor: pointer; border-radius: 4px; font-size: 13px; }
+.search li.on, .search li:hover { background: var(--panel2); color: var(--brass); }
+.brush.on { border-color: var(--accent); color: var(--accent); }

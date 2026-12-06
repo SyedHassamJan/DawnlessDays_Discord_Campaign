@@ -121,7 +121,10 @@ const checkUnits = (keys: string[]) => {
 const checkBarracks = (p: Province, keys: string[]) => {
   const level = barracksLevel(p);
   if (!level) fail(`${p.id} has no Barracks — build Barracks I before recruiting.`);
-  const tooHigh = keys.find((k) => UNITS[k].tier > level);
+  const closed = keys.find((k) => UNITS[k].recruitable === false);
+  if (closed) fail(`${UNITS[closed].name} cannot be recruited by players — only the GM can raise it.`);
+  // Generals answer to the realm, not the Barracks: any level may raise them.
+  const tooHigh = keys.find((k) => UNITS[k].tier > level && !UNITS[k].general);
   if (tooHigh) fail(`${p.id}'s Barracks is Level ${level}; ${UNITS[tooHigh].name} is Tier ${UNITS[tooHigh].tier}.`);
 };
 const foreignNote = (keys: string[], fid: string) => {
@@ -195,7 +198,10 @@ function playerAction(s: GameState, actor: Actor, act: PlayerAction, L: Log) {
       if (!gm) {
         if (p.owner !== a.faction || p.occ) fail(`${a.name} must stand in its own realm's territory to be reinforced.`);
         // A crusade host musters the realm's own faithful anywhere in its lands, free and without Barracks.
-        if (a.holy) { if (act.units.some((k) => !canServe(UNITS[k], a.faction))) fail("A holy host takes only units of your own roster."); }
+        if (a.holy) {
+          if (act.units.some((k) => !canServe(UNITS[k], a.faction))) fail("A holy host takes only units of your own roster.");
+          if (act.units.some((k) => UNITS[k].recruitable === false)) fail("That unit can only be raised by the GM.");
+        }
         else checkBarracks(p, act.units);
       }
       const cost = a.holy ? 0 : unitsCost(act.units);
@@ -471,6 +477,8 @@ function gmAction(s: GameState, act: GmAction, L: Log) {
         missile: u.missile, mounted: u.mounted,
         ...(u.rosters?.length ? { rosters: [...new Set(u.rosters.map((r) => r.trim()).filter((r) => r && r !== roster))] } : {}),
         ...(u.img ? { img: u.img } : {}),
+        ...(u.general ? { general: true } : {}),
+        ...(u.recruitable === false ? { recruitable: false } : {}),
       };
       if (!clean.name) fail("Give the unit a name.");
       if (Object.values(UNITS).some((x) => x.key !== key && x.faction === roster && x.name.toLowerCase() === clean.name.toLowerCase()))

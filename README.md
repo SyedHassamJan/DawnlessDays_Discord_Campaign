@@ -53,7 +53,7 @@ The **✦** button in a player's top bar opens their Zeal: what they hold, what 
 The **⚒ Workshop** button (GM only, top bar) opens a full-screen section:
 
 - **Realms:** create a realm with its name, map colour, treasury, uploaded emblem and roster (its own, or another realm's). Mark it **Human** (players log in; it appears under “Choose your realm” once it has a password) or **AI** (rebels, raiders, event armies: hidden from the login list and never waited for). Edit or delete realms.
-- **Rosters & units:** every roster and its units. Add units (name, tier, type, men, cost, upkeep, mounted/missile, picture, other rosters that may recruit it), edit built-in ones (with Reset to the original), and remove unused ones.
+- **Rosters & units:** every roster and its units. Add units (name, tier, type, men, cost, upkeep, mounted/missile, picture, other rosters that may recruit it, **General** = may be raised at any Barracks level whatever its tier, **Players may recruit it** off = only the GM can put it in a host), edit built-in ones (with Reset to the original), and remove unused ones.
 - **Buildings:** add buildings with up to 5 levels, each with a cost, revenue per season and upkeep per season, and edit the built-in ones. Make them available in a province from its GM tools.
 - **Economy:** the global upkeep slider (default: realms pay 20 %; “Normal” = 100 %) with a per-realm preview, plus settlement upgrade costs and revenue and Barracks costs and upkeep.
 - **Zeal:** turn player Zeal actions on or off; set the Zeal every realm gains each season, the extra per Church, the bank limit, the infamy penalty, the cost of each action, and a per-realm bonus or penalty. Zeal is added automatically when you approve a season.
@@ -140,9 +140,17 @@ Without R2, season snapshots (gzip, about 20 KB each) are stored in D1, which is
 2. In `worker/wrangler.jsonc`, uncomment the `r2_buckets` line (binding `SNAPSHOTS`, bucket `tdd-snapshots`).
 3. `npm run deploy`. New snapshots go to R2, with only a pointer in D1. Old D1 snapshots still restore. If you remove the binding later, R2 snapshots can no longer be restored until it is added back.
 
+## Map, Codex and planner
+
+- **Find a province** (top bar): type part of a name or a realm; Enter or click centres the map on it and opens it.
+- **Settlement icons** on every province (village, town, small fort, large fort, gold for a grand city): always in the settlement view, otherwise once zoomed in a little.
+- **Phones:** drag to pan, two fingers to pinch-zoom, tap to pick.
+- **📜 Codex** (everyone): every roster's units with tier, type, men, cost, upkeep paid and pictures; filter by roster, tier, type and name.
+- **Army planner** (Codex tab): pick up to 20 regiments and see men, cost, upkeep and the Barracks level needed (generals don't count). **Copy code** gives `RQ1|Realm|unit,unit,…` (the old map's format) and **Load code** reads one back. A player can muster it at one of their provinces with a high-enough Barracks; the GM can raise it anywhere.
+- **GM paint brush** (🖌 in the top bar): choose a realm (or “no one”), then click provinces to hand them over. Pick “Paint: off” when done; each click can be undone.
+
 ## Not done yet
 
-- Codex browser, the army planner (`RQ1` codes) and the Attila `.army_setup` export.
+- The Attila `.army_setup` export.
 - Emblems for Balcoth, Beorings, Eotheod and GreenWood: upload them in ⚒ Workshop → Realms.
 - Uploaded pictures that are no longer used are not cleaned up automatically (they are small).
-- Settlement-tier map icons, province search, and touch pinch-zoom.

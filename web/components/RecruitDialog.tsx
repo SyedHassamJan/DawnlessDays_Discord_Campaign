@@ -17,7 +17,7 @@ export default function RecruitDialog({ state, at, army, gm, act, onClose }: {
   const room = ARMY_CAP - (army?.units?.length || 0);
 
   const units = useMemo(() => CODEX.units
-    .filter((u) => (showAll || canServe(u, fid)) && (gm || u.tier <= level))
+    .filter((u) => (showAll || canServe(u, fid)) && (gm || ((u.tier <= level || u.general) && u.recruitable !== false)))
     .filter((u) => !q || u.name.toLowerCase().includes(q.toLowerCase()))
     .sort((a, b) => a.tier - b.tier || a.cost - b.cost),
     // CODEX follows state.content (GM roster edits)
@@ -48,7 +48,7 @@ export default function RecruitDialog({ state, at, army, gm, act, onClose }: {
             {units.map((u) => (
               <tr key={u.key} className={canServe(u, fid) ? "" : "foreign"}>
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <td>{u.img && <img className="unit-img" src={u.img} alt="" />}{u.name}{u.mounted ? " 🐎" : ""}{u.missile ? " 🏹" : ""}</td>
+                <td>{u.img && <img className="unit-img" src={u.img} alt="" />}{u.name}{u.mounted ? " 🐎" : ""}{u.missile ? " 🏹" : ""}{u.general ? <span className="pill human">general</span> : null}{u.recruitable === false ? <span className="pill ai">GM only</span> : null}</td>
                 <td>{u.tier}</td><td>{u.men}</td><td>{fmt(u.cost)}</td><td>{fmt(u.upkeep * upkeepPaid())}</td>
                 <td className="nowrap">
                   {count(u.key) > 0 && <button className="btn xs" onClick={() => { const i = picked.lastIndexOf(u.key); setPicked(picked.filter((_, j) => j !== i)); }}>−</button>}

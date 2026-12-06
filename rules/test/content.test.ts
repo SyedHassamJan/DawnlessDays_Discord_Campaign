@@ -211,3 +211,21 @@ describe("Zeal", () => {
     expect(upkeepOf(s, "Gondor").total).toBe(before + 20); // 100 at the default 80 % discount
   });
 });
+
+describe("generals and GM-only units", () => {
+  it("a general can be raised at Barracks I; a GM-only unit cannot be recruited by players", () => {
+    const s = fresh();
+    const p = s.provinces.find((x) => x.owner === "Gondor" && x.bld.includes("barracks") && !x.occ)!;
+    ok(s, { type: "gm.editProvince", province: p.id, patch: { bldLevel: { ...p.bldLevel, barracks: 1 } } });
+    fac(s, "Gondor")!.treasury = 100_000;
+    const high = CODEX.units.find((u) => u.faction === "Gondor" && u.tier >= 3)!;
+    expect(applyAction(s, gondor, { type: "recruit", at: p.id, units: [high.key] }).error).toMatch(/Barracks is Level 1/);
+    const { key, ...rest } = high;
+    ok(s, { type: "gm.saveUnit", key, unit: { ...rest, general: true } });
+    ok(s, { type: "recruit", at: p.id, units: [high.key] }, gondor);
+    ok(s, { type: "gm.saveUnit", key, unit: { ...rest, general: true, recruitable: false } });
+    expect(applyAction(s, gondor, { type: "recruit", at: p.id, units: [high.key] }).error).toMatch(/only the GM/);
+    ok(s, { type: "recruit", at: p.id, units: [high.key] }); // the GM still can
+    expect(UNITS[key]).toMatchObject({ general: true, recruitable: false });
+  });
+});

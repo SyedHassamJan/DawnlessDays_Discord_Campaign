@@ -10,6 +10,7 @@ import LogPanel from "./LogPanel";
 import Workshop from "./Workshop";
 import Timeline from "./Timeline";
 import ZealDialog from "./ZealDialog";
+import Codex from "./Codex";
 import { Confirm, emblem, fmt, Toasts, useToasts } from "./ui";
 
 export default function Game() {
@@ -27,6 +28,11 @@ export default function Game() {
   const [workshop, setWorkshop] = useState(false);
   const [zeal, setZeal] = useState(false);
   const [timeline, setTimeline] = useState(false);
+  const [codex, setCodex] = useState(false);
+  const [focus, setFocus] = useState<{ id: string; n: number } | null>(null);
+  const [find, setFind] = useState("");
+  const [hit, setHit] = useState(0);
+  const [brush, setBrush] = useState<string | null>(null); // GM paint brush: a realm id, "" = no one, null = off
   const [history, setHistory] = useState<{ s: GameState; label: string } | null>(null);
   const showFrame = useCallback((s: GameState | null, label?: string) => setHistory(s ? { s, label: label || "" } : null), []);
   const closeTimeline = useCallback(() => { setTimeline(false); setHistory(null); }, []);
@@ -50,6 +56,11 @@ export default function Game() {
   }, [state, orderingArmy, history]);
 
   const onPick = useCallback((id: string | null) => {
+    if (brush !== null && you.role === "gm" && !history) {
+      const p = id && state?.provinces.find((x) => x.id === id);
+      if (p && (p.owner || "") !== brush) act({ type: "gm.editProvince", province: p.id, patch: { owner: brush || null } });
+      return;
+    }
     if (history) { setSelected(id); if (id) setPanel("province"); return; }
     if (orderingArmy && id && reach?.has(id)) {
       act({ type: "setOrder", army: orderingArmy.id, to: id }, `${orderingArmy.name} will march to ${id}`);
@@ -64,7 +75,15 @@ export default function Game() {
     setOrdering(null);
     setSelected(id);
     if (id) setPanel("province");
-  }, [orderingArmy, reach, you.role, act, history]);
+  }, [orderingArmy, reach, you.role, act, history, brush, state]);
+
+  const matches = useMemo(() => {
+    const q = find.trim().toLowerCase();
+    if (!state || !q) return [];
+    return state.provinces.filter((p) => p.playable && (p.name.toLowerCase().includes(q) || p.id.toLowerCase().includes(q) || (p.owner || "").toLowerCase().includes(q)))
+      .sort((a, b) => +!a.name.toLowerCase().startsWith(q) - +!b.name.toLowerCase().startsWith(q) || a.name.localeCompare(b.name)).slice(0, 12);
+  }, [find, state]);
+  const goTo = (id: string) => { setSelected(id); setPanel("province"); setFocus((f) => ({ id, n: (f?.n || 0) + 1 })); setFind(""); setHit(0); };
 
   if (!state) {
     return (
@@ -106,12 +125,38 @@ export default function Game() {
           </div>
         )}
         <div className="spacer" />
+        <div className="search">
+          <input type="search" placeholder="Find a province…" value={find} aria-label="Find a province"
+            onChange={(e) => { setFind(e.target.value); setHit(0); }}
+            onKeyDown={(e) => {
+              if (e.key === "ArrowDown") { e.preventDefault(); setHit((h) => Math.min(h + 1, matches.length - 1)); }
+              else if (e.key === "ArrowUp") { e.preventDefault(); setHit((h) => Math.max(h - 1, 0)); }
+              else if (e.key === "Enter" && matches[hit]) goTo(matches[hit].id);
+              else if (e.key === "Escape") setFind("");
+            }} />
+          {matches.length > 0 && (
+            <ul>{matches.map((p, i) => (
+              <li key={p.id} className={i === hit ? "on" : ""} onMouseDown={(e) => { e.preventDefault(); goTo(p.id); }}>
+                {p.name} <span className="dim small">{p.owner || "unclaimed"}</span>
+              </li>
+            ))}</ul>
+          )}
+        </div>
+        <button className="btn sm" onClick={() => setCodex(true)}>📜 Codex</button>
         <div className="modes">
           {(["political", "settlement", "terrain"] as MapMode[]).map((m) => (
             <button key={m} className={`btn sm ${mode === m ? "on" : ""}`} onClick={() => setMode(m)}>{m}</button>
           ))}
         </div>
         <button className={`btn sm ${timeline ? "on" : ""}`} onClick={() => (timeline ? closeTimeline() : setTimeline(true))}>⏱ Timeline</button>
+        {you.role === "gm" && (
+          <select className={`btn sm brush ${brush !== null ? "on" : ""}`} title="Paint brush: click provinces to give them to a realm" value={brush ?? "__off"}
+            onChange={(e) => { setOrdering(null); setBrush(e.target.value === "__off" ? null : e.target.value); }}>
+            <option value="__off">🖌 Paint: off</option>
+            <option value="">🖌 no one (unclaimed)</option>
+            {state.factions.map((f) => <option key={f.id} value={f.id}>🖌 {f.name}</option>)}
+          </select>
+        )}
         {you.role === "gm" && <button className="btn sm" onClick={() => setWorkshop(true)}>⚒ Workshop</button>}
         <span className={`dot ${c.status}`} title={`${c.status} · online: ${c.online.map((o) => o.name).join(", ")}`} />
         {you.role === "spectator" ? (
@@ -124,7 +169,11 @@ export default function Game() {
       </header>
 
       <main className="body">
-        <MapView state={history?.s || state} mode={mode} selected={selected} reach={reach} onPick={onPick} />
+        <MapView state={history?.s || state} mode={mode} selected={selected} reach={reach} onPick={onPick} focus={focus} />
+        {brush !== null && you.role === "gm" && !history && (
+          <div className="banner">Painting: click provinces to give them to <b>{brush ? fac(state, brush)?.name || brush : "no one"}</b>
+            <button className="btn sm" onClick={() => setBrush(null)}>Done</button></div>
+        )}
         {history && <div className="banner history">Viewing the past: <b>{history.label}</b> <button className="btn sm" onClick={closeTimeline}>Back to live</button></div>}
         {timeline && <Timeline live={state} onShow={showFrame} onClose={closeTimeline} />}
         {orderingArmy && (
@@ -162,6 +211,7 @@ export default function Game() {
         />
       )}
       {zeal && me && <ZealDialog state={state} me={me.id} act={act} onClose={() => setZeal(false)} />}
+      {codex && <Codex state={state} you={you} act={act} onClose={() => setCodex(false)} />}
       {workshop && you.role === "gm" && <Workshop c={c} act={act} toast={toasts.push} onClose={() => setWorkshop(false)} />}
       <Toasts items={toasts.items} />
     </div>
