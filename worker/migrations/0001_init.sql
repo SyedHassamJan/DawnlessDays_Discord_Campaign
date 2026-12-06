@@ -1,3 +1,4 @@
+-- D1 migration 1. Apply with: npx wrangler d1 migrations apply tdd --remote   (or --local)
 -- D1: accounts and history. The live game state lives in the Campaign Durable Object.
 CREATE TABLE IF NOT EXISTS users (
   discord_id TEXT PRIMARY KEY,
@@ -18,11 +19,13 @@ CREATE TABLE IF NOT EXISTS login_failures (
 );
 CREATE INDEX IF NOT EXISTS login_failures_ip ON login_failures (ip, at);
 -- One snapshot per resolved season (gzip of the state JSON), for restores and the turn timeline.
+-- Stored in `data` here, or in the R2 bucket under `r2_key` when a SNAPSHOTS bucket is bound.
 CREATE TABLE IF NOT EXISTS snapshots (
   id         INTEGER PRIMARY KEY AUTOINCREMENT,
   turn       INTEGER NOT NULL,
   label      TEXT NOT NULL,
-  data       BLOB NOT NULL,
+  data       BLOB,
+  r2_key     TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE TABLE IF NOT EXISTS audit (

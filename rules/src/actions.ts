@@ -5,6 +5,7 @@ import {
 import { pathTo, reachableFrom } from "./movement";
 import { loseCapitalIfNeeded, resolveOrders, resolveSeason } from "./turn";
 import type { Actor, Army, Faction, GameState, LogLine, Province } from "./types";
+import { validateAction } from "./validate";
 
 /* ---------------- action messages ---------------- */
 export type PlayerAction =
@@ -66,7 +67,10 @@ export interface ActionResult {
  * Apply one action to the state, in place. Throws nothing: rule failures come back as { ok: false, error }
  * and leave the state untouched (the caller passes a clone, or discards on failure).
  */
-export function applyAction(s: GameState, actor: Actor, action: Action): ActionResult {
+export function applyAction(s: GameState, actor: Actor, untrusted: unknown): ActionResult {
+  const v = validateAction(untrusted);
+  if (!v.ok) return { ok: false, error: v.error, log: [] };
+  const action = v.action;
   const log: LogLine[] = [];
   const L = (txt: string, kind: LogLine["kind"] = "", only?: string) => log.push(only ? { txt, kind, only } : { txt, kind });
   try {

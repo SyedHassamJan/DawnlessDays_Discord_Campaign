@@ -7,6 +7,8 @@ export interface Session {
   name: string;
   role: "gm" | "player";
   faction: string | null;
+  /** Password logins: fingerprint of the password hash. Changing the password ends these sessions. */
+  pv?: string;
   exp: number;
 }
 
@@ -81,3 +83,6 @@ export async function verifyPassword(password: string, stored: string) {
   for (let i = 0; i < got.length; i++) diff |= got[i] ^ want[i];
   return diff === 0;
 }
+
+/** Short fingerprint of a stored password hash, kept in the session so a password change logs everyone out. */
+export const passwordVersion = (stored: string) => stored.slice(-16);

@@ -17,8 +17,11 @@
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Campaign"] }],
   "d1_databases": [
     // Create with `npx wrangler d1 create tdd` and paste the id here.
-    { "binding": "DB", "database_name": "tdd", "database_id": "00000000-0000-0000-0000-000000000000" }
+    { "binding": "DB", "database_name": "tdd", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "migrations" }
   ],
+  // Optional: season snapshots in R2 instead of D1. Create the bucket (`npx wrangler r2 bucket create tdd-snapshots`)
+  // and uncomment. Without it everything still works; snapshots then live in D1.
+  // "r2_buckets": [{ "binding": "SNAPSHOTS", "bucket_name": "tdd-snapshots" }],
   "vars": {
     // Discord application id (public). Secret parts go in `wrangler secret put` / .dev.vars.
     "DISCORD_CLIENT_ID": "",

@@ -13,9 +13,9 @@ The TDD "Age of Men" campaign as a live multiplayer web app. It replaces the leg
 | Path | What |
 | :-- | :-- |
 | `rules/` | Shared TypeScript rules: types, movement, economy, actions, season resolution, state diff/patch. Tests in `rules/test`. |
-| `worker/` | Cloudflare Worker: Discord OAuth, realm/GM passwords, admin API, and the `Campaign` Durable Object (state, log, undo, WebSockets, deadline alarm). D1 schema in `worker/schema.sql`. |
+| `worker/` | Cloudflare Worker: Discord OAuth, realm/GM passwords, admin API, and the `Campaign` Durable Object (state, log, undo, WebSockets, deadline alarm). D1 schema in `worker/migrations/`. |
 | `web/` | Next.js static export: map canvas, province panel, recruitment, GM panel. Served by the Worker. |
-| `scripts/` | `import.mjs` (legacy → clean state), `clean_map.py` (map + adjacency repair), `seed.mjs`, `hash-password.mjs`, `e2e.mjs`. |
+| `scripts/` | `import.mjs` (legacy → clean state), `clean_map.py` (map + adjacency repair), `seed.mjs`, `hash-password.mjs`, `e2e.mjs` (gameplay over real sockets), `security-e2e.mjs` (attacks against a running server). |
 | `data/` | `initial-state.json` (turn 11 + Orocarni), `log.json` (legacy chronicle), `turnlog-archive.json` (legacy per-turn snapshots, kept out of the live state), `adjacency-report.json`. |
 
 ## Turn cycle
@@ -30,6 +30,21 @@ orders ──(all realms End turn │ GM "Resolve orders now" │ deadline passe
 - **Approve season:** occupations annex, siege clocks tick, income, upkeep (20 %), Zeal, truces, and the clock advances. A gzip snapshot of the finished season goes to D1.
 
 The GM can override anything at any time: move any host anywhere, edit realms and provinces, set a deadline, force-ready or reopen a realm, undo the last 30 GM actions, restore a season snapshot, and import or export the full state.
+
+## Security
+
+The browser is never trusted. Anyone can open DevTools, edit the page, or send their own messages from the console, so every protection lives on the server:
+
+- **All game rules run on the server.** A player can only send *requests*. Each one is shape-checked by `rules/src/validate.ts`: right types and ranges, size caps, unknown fields dropped, `__proto__` and similar tricks refused. Then the rules check whose realm it is, the phase, the money, movement range and Barracks. Treasuries, Zeal and positions in the browser are a read-only copy; editing them changes nothing.
+- **Hidden information is never sent.** Other realms' march orders are removed before the state leaves the server, so DevTools cannot show them.
+- **SQL injection:** every D1 and Durable Object query uses bound `?` parameters; user input is never part of an SQL string. `security-e2e.mjs` tries the usual injection strings at the login.
+- **Sessions** are HMAC-signed, HttpOnly, Secure, SameSite=Lax cookies, so page scripts cannot read them and a forged or edited cookie is ignored. Changing or removing a realm password ends every session made with the old one. Discord users' realm and role are re-read from D1 on every connect.
+- **Passwords** are stored as PBKDF2-SHA256 (100k iterations) and compared in constant time. Logins lock out after 10 failures per IP in 15 minutes.
+- **Cross-site attacks:** POSTs from other origins are refused (CSRF), and only pages on this site may open the game socket (cross-site WebSocket hijacking). A strict Content-Security-Policy plus `X-Frame-Options: DENY` (see `web/public/_headers` and `SECURITY_HEADERS` in `worker/src/index.ts`) block foreign scripts, data sent to other servers, and framing.
+- **Abuse limits:** messages over 16 KB are refused. Each connection may send a burst of 30 messages, then 8 per second, and a client that keeps flooding is disconnected. HTTP bodies are capped. A bad message gets an error and never takes the campaign down.
+- **GM actions** are checked against the GM role on the server, and each is recorded in the D1 `audit` table with who did it.
+
+What cannot be prevented: a logged-in player can always see what their own realm is allowed to see, and can script the actions their realm may legally take (for example, click faster). Disabling right-click or DevTools would not stop that and is not done.
 
 ## Map data fixes made on import
 
@@ -57,24 +72,38 @@ npm test                  # rules tests
 ```sh
 cd worker
 cp .dev.vars.example .dev.vars          # put a random 64-hex SESSION_SECRET in it
-npx wrangler d1 execute tdd --local --file=schema.sql
+npm run db:migrate                      # creates the local D1 tables
 node ../scripts/hash-password.mjs __gm__ "pick-a-gm-password"   # prints SQL
 npx wrangler d1 execute tdd --local --command "<the printed SQL>"
 cd .. && npm run dev                    # builds web/, starts wrangler dev on :8787
 GM_PASSWORD=pick-a-gm-password node scripts/seed.mjs http://127.0.0.1:8787
 ```
 
-Open http://127.0.0.1:8787, log in as Game Master, and set realm passwords in the GM panel. `scripts/e2e.mjs` drives a GM, Gondor and Mordor over real WebSockets. It changes the campaign, so re-seed afterwards.
+Open http://127.0.0.1:8787, log in as Game Master, and set realm passwords in the GM panel. Two test scripts run against a running local server; both change the campaign, so re-seed afterwards:
 
-### Production (Cloudflare)
+```sh
+GM_PASSWORD=... GONDOR_PASSWORD=... MORDOR_PASSWORD=... node scripts/e2e.mjs http://127.0.0.1:8787
+GM_PASSWORD=... MORDOR_PASSWORD=... node scripts/security-e2e.mjs http://127.0.0.1:8787
+```
 
-1. `cd worker && npx wrangler d1 create tdd`, then paste the `database_id` into `wrangler.jsonc`.
-2. `npx wrangler d1 execute tdd --remote --file=schema.sql`
-3. `npx wrangler secret put SESSION_SECRET` (64 random hex characters).
-4. Discord login (optional): create an application at https://discord.com/developers/applications and add the redirect `https://<your-worker-host>/auth/discord/callback`. Put the client id in `DISCORD_CLIENT_ID` in `wrangler.jsonc`, then run `npx wrangler secret put DISCORD_CLIENT_SECRET`. Put your own Discord user id in `GM_DISCORD_IDS`.
-5. `npm run deploy` from the repo root.
-6. Set the GM password with `hash-password.mjs` and `wrangler d1 execute tdd --remote --command ...`, then run `GM_PASSWORD=... node scripts/seed.mjs https://<your-worker-host>`.
-7. Players log in with Discord once. The GM then assigns each one a realm in **GM → Players**, or gives them a realm password.
+### Production (Cloudflare, free plan)
+
+1. `cd worker && npx wrangler login`
+2. **D1 database:** `npx wrangler d1 create tdd`, then paste the printed `database_id` into `wrangler.jsonc`.
+3. **Tables:** `npm run db:migrate:remote`. This applies every file in `worker/migrations/` that has not been applied yet. For future schema changes, add `0002_….sql` and run it again; do not edit `0001`.
+4. **Session secret:** `npx wrangler secret put SESSION_SECRET` (64 random hex characters).
+5. **Discord login (optional):** create an application at https://discord.com/developers/applications and add the redirect `https://<your-worker-host>/auth/discord/callback`. Put the client id in `DISCORD_CLIENT_ID` in `wrangler.jsonc`, then run `npx wrangler secret put DISCORD_CLIENT_SECRET`. Put your own Discord user id in `GM_DISCORD_IDS`.
+6. `npm run deploy` from the repo root.
+7. Set the GM password with `hash-password.mjs` and `npx wrangler d1 execute tdd --remote --command "..."`, then run `GM_PASSWORD=... node scripts/seed.mjs https://<your-worker-host>`.
+8. Players log in with Discord once. The GM then assigns each one a realm in **GM → Players**, or gives them a realm password.
+
+### Optional: R2 for snapshots
+
+Without R2, season snapshots (gzip, about 20 KB each) are stored in D1, which is plenty for years of play. R2 is free up to 10 GB but needs a payment card on the Cloudflare account. To use it:
+
+1. Cloudflare dashboard → **R2** → enable it (asks for the card), or run `npx wrangler r2 bucket create tdd-snapshots`.
+2. In `worker/wrangler.jsonc`, uncomment the `r2_buckets` line (binding `SNAPSHOTS`, bucket `tdd-snapshots`).
+3. `npm run deploy`. New snapshots go to R2, with only a pointer in D1. Old D1 snapshots still restore. If you remove the binding later, R2 snapshots can no longer be restored until it is added back.
 
 ## Not done yet
 

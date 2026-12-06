@@ -1,4 +1,4 @@
-import { actorOf, cookie, hashPassword, readSession, sessionCookie, signSession, verifyPassword, type Session } from "./auth";
+import { actorOf, cookie, hashPassword, passwordVersion, readSession, sessionCookie, signSession, verifyPassword, type Session } from "./auth";
 export { Campaign } from "./campaign";
 
 export interface Env {
@@ -9,13 +9,59 @@ export interface Env {
   DISCORD_CLIENT_ID: string;
   DISCORD_CLIENT_SECRET: string;
   GM_DISCORD_IDS: string;
+  /** Optional R2 bucket for season snapshots. Without it, snapshots are stored in D1. */
+  SNAPSHOTS?: R2Bucket;
 }
 
 const CAMPAIGN_ID = "tdd";
 const GM_KEY = "__gm__";
 const MAX_FAILURES = 10; // per IP per 15 minutes
 
+const KB = 1024;
+const MAX_BODY = 16 * KB;            // login and admin requests
+const MAX_IMPORT = 20 * KB * KB;     // GM campaign import
+
 const json = (data: unknown, status = 200, headers: HeadersInit = {}) => Response.json(data, { status, headers });
+
+class HttpError extends Error {
+  constructor(public status: number, message: string) { super(message); }
+}
+/** Read a JSON body with a size cap. Bad or oversized bodies become 400/413 instead of exceptions. */
+async function readJson<T>(req: Request, max = MAX_BODY): Promise<T> {
+  const declared = Number(req.headers.get("Content-Length") || 0);
+  if (declared > max) throw new HttpError(413, "Request too large");
+  const text = await req.text();
+  if (text.length > max) throw new HttpError(413, "Request too large");
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    throw new HttpError(400, "Body must be JSON");
+  }
+}
+const isId = (v: unknown, max = 80): v is string => typeof v === "string" && v.length > 0 && v.length <= max && !/[\u0000-\u001f\u007f]/.test(v);
+
+/** Browser hardening for every response. */
+const SECURITY_HEADERS: Record<string, string> = {
+  // Only our own scripts, styles, images and our own server may be used; no framing, no plugins.
+  // ('unsafe-inline' is needed for the inline bootstrap scripts of the Next.js static export.)
+  "Content-Security-Policy": [
+    "default-src 'self'", "script-src 'self' 'unsafe-inline'", "style-src 'self' 'unsafe-inline'", "img-src 'self' data:",
+    "connect-src 'self'", "font-src 'self'", "object-src 'none'", "base-uri 'self'", "form-action 'self'", "frame-ancestors 'none'",
+  ].join("; "),
+  "X-Content-Type-Options": "nosniff",
+  "X-Frame-Options": "DENY",
+  "Referrer-Policy": "same-origin",
+  "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=()",
+  "Strict-Transport-Security": "max-age=31536000",
+  "Cross-Origin-Opener-Policy": "same-origin",
+};
+function secure(res: Response): Response {
+  if (res.status === 101 || res.webSocket) return res; // WebSocket upgrades must pass through untouched
+  const out = new Response(res.body, res);
+  for (const [k, v] of Object.entries(SECURITY_HEADERS)) out.headers.set(k, v);
+  if (out.headers.get("Content-Type")?.includes("application/json")) out.headers.set("Cache-Control", "no-store");
+  return out;
+}
 const redirect = (to: string, headers: Record<string, string> = {}) => new Response(null, { status: 302, headers: { Location: to, ...headers } });
 
 export default {
@@ -23,17 +69,18 @@ export default {
     const url = new URL(req.url);
     const path = url.pathname;
     try {
-      // Cross-site requests may not change anything.
-      if (req.method !== "GET" && req.method !== "HEAD") {
-        const origin = req.headers.get("Origin");
-        if (origin && origin !== url.origin) return json({ error: "Bad origin" }, 403);
-      }
-      if (path.startsWith("/auth/")) return await authRoute(req, env, url);
-      if (path === "/ws" || path.startsWith("/api/")) return await apiRoute(req, env, url);
-      return env.ASSETS.fetch(req);
+      const origin = req.headers.get("Origin");
+      // Cross-site requests may not change anything (CSRF).
+      if (req.method !== "GET" && req.method !== "HEAD" && origin && origin !== url.origin) return secure(json({ error: "Bad origin" }, 403));
+      // Only our own pages may open the game socket (cross-site WebSocket hijacking). Browsers always send Origin here.
+      if (path === "/ws" && origin !== url.origin) return secure(json({ error: "Bad origin" }, 403));
+      if (path.startsWith("/auth/")) return secure(await authRoute(req, env, url));
+      if (path === "/ws" || path.startsWith("/api/")) return secure(await apiRoute(req, env, url));
+      return secure(await env.ASSETS.fetch(req));
     } catch (e) {
+      if (e instanceof HttpError) return secure(json({ error: e.message }, e.status));
       console.error(e);
-      return json({ error: "Server error" }, 500);
+      return secure(json({ error: "Server error" }, 500));
     }
   },
 } satisfies ExportedHandler<Env>;
@@ -41,7 +88,13 @@ export default {
 /** The session, refreshed from D1 for Discord users so GM reassignments apply on the next connect. */
 async function currentSession(req: Request, env: Env): Promise<Session | null> {
   const s = await readSession(env.SESSION_SECRET, req);
-  if (!s || !s.sub.startsWith("discord:")) return s;
+  if (!s) return null;
+  if (s.sub.startsWith("password:")) {
+    // Changing or removing a realm's password ends every session made with the old one.
+    const row = await env.DB.prepare(`SELECT hash FROM faction_passwords WHERE faction = ?`).bind(s.sub.slice(9)).first<{ hash: string }>();
+    return row && s.pv === passwordVersion(row.hash) ? s : null;
+  }
+  if (!s.sub.startsWith("discord:")) return null;
   const id = s.sub.slice(8);
   const row = await env.DB.prepare(`SELECT faction, role FROM users WHERE discord_id = ?`).bind(id).first<{ faction: string | null; role: string }>();
   const gm = isGmDiscord(env, id) || row?.role === "gm";
@@ -108,8 +161,8 @@ async function authRoute(req: Request, env: Env, url: URL): Promise<Response> {
     const since = Math.floor(Date.now() / 1000) - 15 * 60;
     const fails = await env.DB.prepare(`SELECT COUNT(*) AS n FROM login_failures WHERE ip = ? AND at > ?`).bind(ip, since).first<{ n: number }>();
     if ((fails?.n || 0) >= MAX_FAILURES) return json({ error: "Too many attempts. Wait 15 minutes." }, 429);
-    const { faction, password } = (await req.json()) as { faction?: string; password?: string };
-    if (!faction || !password) return json({ error: "Choose a realm and enter its password." }, 400);
+    const { faction, password } = await readJson<{ faction?: unknown; password?: unknown }>(req);
+    if (!isId(faction) || typeof password !== "string" || !password || password.length > 200) return json({ error: "Choose a realm and enter its password." }, 400);
     const row = await env.DB.prepare(`SELECT hash FROM faction_passwords WHERE faction = ?`).bind(faction).first<{ hash: string }>();
     if (!row || !(await verifyPassword(password, row.hash))) {
       await env.DB.batch([
@@ -119,7 +172,9 @@ async function authRoute(req: Request, env: Env, url: URL): Promise<Response> {
       return json({ error: "Wrong password." }, 401);
     }
     const gm = faction === GM_KEY;
-    const token = await signSession(env.SESSION_SECRET, { sub: `password:${faction}`, name: gm ? "GM" : faction, role: gm ? "gm" : "player", faction: gm ? null : faction });
+    const token = await signSession(env.SESSION_SECRET, {
+      sub: `password:${faction}`, name: gm ? "GM" : faction, role: gm ? "gm" : "player", faction: gm ? null : faction, pv: passwordVersion(row.hash),
+    });
     return json({ ok: true }, 200, { "Set-Cookie": sessionCookie(token) });
   }
 
@@ -150,14 +205,17 @@ async function apiRoute(req: Request, env: Env, url: URL): Promise<Response> {
     return json({ users: rows.results });
   }
   if (path === "/api/admin/users" && req.method === "POST") {
-    const { discordId, faction, role } = (await req.json()) as { discordId: string; faction: string | null; role?: "player" | "gm" };
+    const { discordId, faction, role } = await readJson<{ discordId?: unknown; faction?: unknown; role?: unknown }>(req);
+    if (!isId(discordId, 32) || !(faction === null || faction === undefined || faction === "" || isId(faction)) || !(role === undefined || role === "player" || role === "gm"))
+      return json({ error: "Invalid request" }, 400);
     const r = await env.DB.prepare(`UPDATE users SET faction = ?, role = ? WHERE discord_id = ?`).bind(faction || null, role || "player", discordId).run();
     if (!r.meta.changes) return json({ error: "That Discord user has not logged in yet." }, 404);
     return json({ ok: true });
   }
   if (path === "/api/admin/password" && req.method === "POST") {
-    const { faction, password } = (await req.json()) as { faction: string; password: string | null };
-    if (!faction) return json({ error: "faction required" }, 400);
+    const { faction, password } = await readJson<{ faction?: unknown; password?: unknown }>(req);
+    if (!isId(faction)) return json({ error: "faction required" }, 400);
+    if (password !== null && password !== undefined && password !== "" && (typeof password !== "string" || password.length > 200)) return json({ error: "Invalid password" }, 400);
     if (!password) {
       await env.DB.prepare(`DELETE FROM faction_passwords WHERE faction = ?`).bind(faction).run();
       return json({ ok: true, removed: true });
@@ -168,17 +226,29 @@ async function apiRoute(req: Request, env: Env, url: URL): Promise<Response> {
     ).bind(faction, await hashPassword(password)).run();
     return json({ ok: true });
   }
-  if (path === "/api/admin/import" && req.method === "POST") return toCampaign(env, req, "/import", s);
+  if (path === "/api/admin/import" && req.method === "POST") {
+    const body = JSON.stringify(await readJson<unknown>(req, MAX_IMPORT));
+    return toCampaign(env, req, "/import", s, { method: "POST", body, headers: { "Content-Type": "application/json" } });
+  }
   if (path === "/api/admin/export") return toCampaign(env, req, "/export", s);
   if (path === "/api/admin/snapshots" && req.method === "GET") {
     const rows = await env.DB.prepare(`SELECT id, turn, label, created_at FROM snapshots ORDER BY id DESC LIMIT 200`).all();
     return json({ snapshots: rows.results });
   }
   if (path === "/api/admin/restore" && req.method === "POST") {
-    const { id } = (await req.json()) as { id: number };
-    const row = await env.DB.prepare(`SELECT data FROM snapshots WHERE id = ?`).bind(id).first<{ data: ArrayBuffer }>();
+    const { id } = await readJson<{ id?: unknown }>(req);
+    if (!Number.isSafeInteger(id)) return json({ error: "Invalid snapshot id" }, 400);
+    const row = await env.DB.prepare(`SELECT data, r2_key FROM snapshots WHERE id = ?`).bind(id).first<{ data: ArrayBuffer | null; r2_key: string | null }>();
     if (!row) return json({ error: "No such snapshot" }, 404);
-    const text = await new Response(new Blob([row.data]).stream().pipeThrough(new DecompressionStream("gzip"))).text();
+    let gz: ReadableStream | null = null;
+    if (row.r2_key) {
+      if (!env.SNAPSHOTS) return json({ error: "This snapshot is in R2, but no SNAPSHOTS bucket is bound" }, 500);
+      const obj = await env.SNAPSHOTS.get(row.r2_key);
+      if (!obj) return json({ error: "Snapshot file missing from R2" }, 404);
+      gz = obj.body;
+    } else if (row.data) gz = new Blob([row.data]).stream();
+    if (!gz) return json({ error: "Snapshot is empty" }, 404);
+    const text = await new Response(gz.pipeThrough(new DecompressionStream("gzip"))).text();
     return toCampaign(env, req, "/restore", s, { method: "POST", body: text, headers: { "Content-Type": "application/json" } });
   }
   return json({ error: "Not found" }, 404);

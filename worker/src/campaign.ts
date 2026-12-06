@@ -1,12 +1,18 @@
 import { DurableObject } from "cloudflare:workers";
 import {
-  applyAction, canSeeLog, dateLabel, diffState, resolveOrders, viewPatch, viewState,
+  applyAction, canSeeLog, validateAction, dateLabel, diffState, resolveOrders, viewPatch, viewState,
   type Actor, type ClientMessage, type GameState, type LogEntry, type LogLine, type ServerMessage,
 } from "@tdd/rules";
 import type { Env } from "./index";
 
 const UNDO_DEPTH = 30;
 const LOG_PAGE = 200;
+/** Largest message a client may send. Real actions are well under 2 KB. */
+const MAX_MESSAGE = 16 * 1024;
+/** Per-connection rate limit: a burst of 30 messages, refilling at 8 per second. */
+const BURST = 30, REFILL_PER_SEC = 8;
+/** A client that keeps flooding past the limit this many times is disconnected. */
+const MAX_STRIKES = 50;
 
 interface Attachment { actor: Actor; label: string }
 
@@ -18,6 +24,19 @@ interface Attachment { actor: Actor; label: string }
 export class Campaign extends DurableObject<Env> {
   private state: GameState | null = null;
   private sql: SqlStorage;
+  private buckets = new WeakMap<WebSocket, { tokens: number; at: number; strikes: number }>();
+
+  /** Token bucket per socket. Resets if the object hibernates, which only makes it more lenient. */
+  private allow(ws: WebSocket) {
+    const now = Date.now();
+    const b = this.buckets.get(ws) || { tokens: BURST, at: now, strikes: 0 };
+    b.tokens = Math.min(BURST, b.tokens + ((now - b.at) / 1000) * REFILL_PER_SEC);
+    b.at = now;
+    this.buckets.set(ws, b);
+    if (b.tokens >= 1) { b.tokens -= 1; return true; }
+    if (++b.strikes > MAX_STRIKES) ws.close(1008, "Too many messages");
+    return false;
+  }
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -51,7 +70,8 @@ export class Campaign extends DurableObject<Env> {
 
     if (url.pathname === "/import" && req.method === "POST") {
       const body = (await req.json()) as { state: GameState; log?: Omit<LogEntry, "id">[] };
-      if (!body.state?.provinces || !body.state?.factions) return new Response("Not a campaign state", { status: 400 });
+      if (!looksLikeState(body?.state)) return new Response("Not a campaign state", { status: 400 });
+      if (body.log !== undefined && !Array.isArray(body.log)) return new Response("log must be a list", { status: 400 });
       if (this.state) this.pushUndo("before import");
       this.state = body.state;
       this.save();
@@ -59,7 +79,8 @@ export class Campaign extends DurableObject<Env> {
         this.sql.exec(`DELETE FROM log`);
         // Legacy log is newest-first; store oldest-first so ids grow with time.
         for (const e of body.log.slice().reverse())
-          this.sql.exec(`INSERT INTO log (t, d, txt, kind, only) VALUES (?, ?, ?, ?, ?)`, e.t, e.d, e.txt, e.kind || "", e.only || null);
+          this.sql.exec(`INSERT INTO log (t, d, txt, kind, only) VALUES (?, ?, ?, ?, ?)`,
+            Number(e?.t) || 0, String(e?.d ?? "").slice(0, 80), String(e?.txt ?? "").slice(0, 2000), String(e?.kind ?? "").slice(0, 10), e?.only ? String(e.only).slice(0, 80) : null);
       }
       this.appendLog([{ txt: `The GM imported a campaign state (${dateLabel(this.state)}).`, kind: "turn" }]);
       this.resyncAll();
@@ -73,7 +94,9 @@ export class Campaign extends DurableObject<Env> {
     }
     if (url.pathname === "/restore" && req.method === "POST") {
       if (this.state) this.pushUndo("before restore");
-      this.state = (await req.json()) as GameState;
+      const restored = (await req.json()) as GameState;
+      if (!looksLikeState(restored)) return new Response("Not a campaign state", { status: 400 });
+      this.state = restored;
       this.save();
       this.appendLog([{ txt: `The GM restored a saved snapshot (${dateLabel(this.state)}).`, kind: "turn" }]);
       this.resyncAll();
@@ -85,6 +108,19 @@ export class Campaign extends DurableObject<Env> {
 
   /* ---------------- WebSocket (hibernation API) ---------------- */
   async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer) {
+    if (!this.allow(ws)) return this.send(ws, { t: "error", message: "Slow down — too many requests." });
+    const size = typeof raw === "string" ? raw.length : raw.byteLength;
+    if (size > MAX_MESSAGE) return this.send(ws, { t: "error", message: "Message too large." });
+    try {
+      await this.handle(ws, raw);
+    } catch (e) {
+      // A bug must never take the campaign down for everyone: report it and keep the socket.
+      console.error("message failed", e);
+      this.send(ws, { t: "error", message: "Server error — the action was not applied." });
+    }
+  }
+
+  private async handle(ws: WebSocket, raw: string | ArrayBuffer) {
     const { actor, label } = ws.deserializeAttachment() as Attachment;
     let msg: ClientMessage;
     try {
@@ -92,40 +128,48 @@ export class Campaign extends DurableObject<Env> {
     } catch {
       return this.send(ws, { t: "error", message: "Bad message" });
     }
-    if (!this.state) return this.send(ws, { t: "error", message: "Campaign not loaded" });
+    if (!msg || typeof msg !== "object") return this.send(ws, { t: "error", message: "Bad message" });
+    const id = Number.isSafeInteger((msg as { id?: unknown }).id) ? (msg as { id: number }).id : 0;
+    if (!this.state) return this.send(ws, { t: "error", id, message: "Campaign not loaded" });
 
     switch (msg.t) {
       case "ping":
         return this.send(ws, { t: "pong" });
-      case "logPage":
-        return this.send(ws, { t: "logPage", id: msg.id, entries: this.readLog(actor, msg.before) });
+      case "logPage": {
+        const before = Number.isSafeInteger(msg.before) ? msg.before : undefined;
+        return this.send(ws, { t: "logPage", id, entries: this.readLog(actor, before) });
+      }
       case "undo": {
-        if (actor.role !== "gm") return this.send(ws, { t: "error", id: msg.id, message: "Only the GM can undo." });
+        if (actor.role !== "gm") return this.send(ws, { t: "error", id, message: "Only the GM can undo." });
         const row = this.sql.exec<{ id: number; label: string; state: string }>(`SELECT id, label, state FROM undo ORDER BY id DESC LIMIT 1`).toArray()[0];
-        if (!row) return this.send(ws, { t: "error", id: msg.id, message: "Nothing to undo." });
+        if (!row) return this.send(ws, { t: "error", id, message: "Nothing to undo." });
         this.sql.exec(`DELETE FROM undo WHERE id = ?`, row.id);
         this.state = JSON.parse(row.state);
         this.save();
         this.appendLog([{ txt: `The GM undid: ${row.label}`, kind: "" }]);
         this.resyncAll();
         await this.syncAlarm();
-        return this.send(ws, { t: "ack", id: msg.id });
+        return this.send(ws, { t: "ack", id });
       }
       case "action": {
+        const v = validateAction(msg.action);
+        if (!v.ok) return this.send(ws, { t: "error", id, message: v.error });
         const before = this.state;
         const next = structuredClone(before);
-        const res = applyAction(next, actor, msg.action);
-        if (!res.ok) return this.send(ws, { t: "error", id: msg.id, message: res.error || "Refused" });
-        if (actor.role === "gm") this.pushUndo(msg.action.type);
+        const res = applyAction(next, actor, v.action);
+        if (!res.ok) return this.send(ws, { t: "error", id, message: res.error || "Refused" });
+        if (actor.role === "gm") this.pushUndo(v.action.type);
         this.state = next;
         this.save();
         this.broadcastPatch(before, next);
         this.appendLog(res.log);
-        this.audit(label, msg.action);
+        this.audit(label, v.action);
         if (before.deadline !== next.deadline || before.phase !== next.phase) await this.syncAlarm();
         if (before.phase === "review" && next.phase === "orders") this.snapshot(before);
-        return this.send(ws, { t: "ack", id: msg.id });
+        return this.send(ws, { t: "ack", id });
       }
+      default:
+        return this.send(ws, { t: "error", id, message: "Unknown message" });
     }
   }
 
@@ -163,16 +207,23 @@ export class Campaign extends DurableObject<Env> {
 
   private pushUndo(label: string) {
     this.sql.exec(`INSERT INTO undo (label, state) VALUES (?, ?)`, label, JSON.stringify(this.state));
-    this.sql.exec(`DELETE FROM undo WHERE id NOT IN (SELECT id FROM undo ORDER BY id DESC LIMIT ${UNDO_DEPTH})`);
+    this.sql.exec(`DELETE FROM undo WHERE id NOT IN (SELECT id FROM undo ORDER BY id DESC LIMIT ?)`, UNDO_DEPTH);
   }
 
+  /** One gzip snapshot per finished season: to R2 when a SNAPSHOTS bucket is bound, otherwise inside D1. */
   private snapshot(s: GameState) {
     const label = `Turn ${s.turn} · ${dateLabel(s)}`;
     const body = new Blob([JSON.stringify(s)]).stream().pipeThrough(new CompressionStream("gzip"));
     this.ctx.waitUntil(
-      new Response(body).arrayBuffer()
-        .then((buf) => this.env.DB.prepare(`INSERT INTO snapshots (turn, label, data) VALUES (?, ?, ?)`).bind(s.turn, label, buf).run())
-        .catch((e) => console.error("snapshot failed", e)),
+      new Response(body).arrayBuffer().then(async (buf) => {
+        if (this.env.SNAPSHOTS) {
+          const key = `snapshots/turn-${s.turn}-${Date.now()}.json.gz`;
+          await this.env.SNAPSHOTS.put(key, buf, { httpMetadata: { contentType: "application/json", contentEncoding: "gzip" } });
+          await this.env.DB.prepare(`INSERT INTO snapshots (turn, label, r2_key) VALUES (?, ?, ?)`).bind(s.turn, label, key).run();
+        } else {
+          await this.env.DB.prepare(`INSERT INTO snapshots (turn, label, data) VALUES (?, ?, ?)`).bind(s.turn, label, buf).run();
+        }
+      }).catch((e) => console.error("snapshot failed", e)),
     );
   }
 
@@ -235,4 +286,11 @@ export class Campaign extends DurableObject<Env> {
   private send(ws: WebSocket, m: ServerMessage) {
     try { ws.send(JSON.stringify(m)); } catch { /* socket closed */ }
   }
+}
+
+/** Minimal structural check for GM imports/restores (the GM is trusted; this catches wrong files). */
+function looksLikeState(s: unknown): s is GameState {
+  const x = s as GameState;
+  return !!x && typeof x === "object" && Array.isArray(x.factions) && Array.isArray(x.provinces) && Array.isArray(x.armies)
+    && Number.isInteger(x.turn) && (x.phase === "orders" || x.phase === "review") && Array.isArray(x.ready) && Array.isArray(x.wars);
 }

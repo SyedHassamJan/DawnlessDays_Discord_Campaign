@@ -14,7 +14,8 @@ async function login(faction, password) {
 }
 
 function client(name, cookie) {
-  const ws = new WebSocket(base.replace(/^http/, "ws") + "/ws", cookie ? { headers: { Cookie: cookie } } : undefined);
+  // Browsers always send Origin on WebSockets; the server refuses sockets from other sites.
+  const ws = new WebSocket(base.replace(/^http/, "ws") + "/ws", { headers: { Origin: base, ...(cookie ? { Cookie: cookie } : {}) } });
   const c = { name, ws, state: null, you: null, msgs: [], seq: 1, waiters: [] };
   ws.onmessage = (ev) => {
     const m = JSON.parse(ev.data);
