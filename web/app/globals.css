@@ -47,7 +47,7 @@ input.num { width: 84px; } input.num.sm { width: 48px; }
 .emblem { vertical-align: middle; object-fit: contain; }
 
 .app { display: flex; flex-direction: column; height: 100vh; }
-.top { display: flex; align-items: center; gap: 14px; padding: 6px 12px; background: var(--panel); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.top { display: flex; align-items: center; gap: 8px; padding: 6px 12px; background: var(--panel); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
 .brand { font-family: "Ringbearer", Georgia, serif; font-size: 29px; line-height: 1; padding: 2px 4px 0; white-space: nowrap; font-kerning: normal;
   background: linear-gradient(180deg, #fbe7a6 0%, #e2b04a 48%, #9a6a1c 100%); -webkit-background-clip: text; background-clip: text; color: transparent;
   filter: drop-shadow(0 1px 0 rgba(0,0,0,.85)) drop-shadow(0 0 6px rgba(226,176,74,.25)); }
@@ -125,7 +125,8 @@ input.num { width: 84px; } input.num.sm { width: 48px; }
 .splash .enter { font-family: "Aniron", Georgia, serif; font-size: 17px; padding: 10px 26px; margin-top: 10px; color: #1a1206; border: 1px solid #f3d27a;
   background: linear-gradient(180deg, #f6dc8e, #c9923a); box-shadow: 0 0 0 1px rgba(0,0,0,.6), 0 6px 24px rgba(0,0,0,.6), 0 0 18px rgba(231,181,78,.35); }
 .splash .enter:hover:not(:disabled) { filter: brightness(1.08); border-color: #fff0c0; }
-.splash .row { justify-content: center; }
+.splash .row { justify-content: center; gap: 12px; }
+.splash .enter.alt { color: #f3e2b4; background: rgba(12,10,6,.72); border-color: #a98238; box-shadow: 0 0 0 1px rgba(0,0,0,.6), 0 6px 24px rgba(0,0,0,.6); }
 .splash-in { animation: fadein .9s ease both; }
 @keyframes fadein { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 @keyframes drift { from { transform: scale(1) translate(0, 0); } to { transform: scale(1.06) translate(-1.5%, -1%); } }
@@ -213,7 +214,7 @@ input.num { width: 84px; } input.num.sm { width: 48px; }
 
 /* Province search & GM brush */
 .search { position: relative; }
-.search input { width: 170px; }
+.search input { width: 130px; }
 .search ul { position: absolute; z-index: 30; top: 100%; left: 0; right: 0; margin: 2px 0 0; padding: 2px; list-style: none; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; max-height: 50vh; overflow: auto; min-width: 220px; }
 .search li { padding: 5px 8px; cursor: pointer; border-radius: 4px; font-size: 13px; }
 .search li.on, .search li:hover { background: var(--panel2); color: var(--brass); }

@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { fac, incomeOf, loadContent, playerFactions, reachableFrom, upkeepOf, type Action, type GameState } from "@tdd/rules";
 import { useCampaign } from "@/lib/useCampaign";
+import { installSounds, setSound, soundOn } from "@/lib/sound";
 import MapView, { type MapMode } from "./MapView";
 import ProvincePanel from "./ProvincePanel";
 import GmPanel from "./GmPanel";
@@ -32,6 +33,8 @@ export default function Game() {
   // Title screen: shown once per browser tab until the visitor enters.
   const [entered, setEntered] = useState(false);
   useEffect(() => { if (sessionStorage.getItem("tdd-entered")) setEntered(true); }, []);
+  const [sound, setSoundState] = useState(true);
+  useEffect(() => { setSoundState(soundOn()); return installSounds(); }, []);
   const enter = () => { sessionStorage.setItem("tdd-entered", "1"); setEntered(true); };
   const [focus, setFocus] = useState<{ id: string; n: number } | null>(null);
   const [find, setFind] = useState("");
@@ -98,8 +101,10 @@ export default function Game() {
           ? <p className="sub splash-in">{state.season} {state.year} · the {ordinal(state.turn)} season of the war</p>
           : <p>{c.status === "unavailable" ? "The campaign has not been set up yet. The GM must log in and import it." : c.status === "closed" ? "Reconnecting…" : "Connecting…"}</p>}
         <div className="row splash-in">
-          {state && <button className="btn enter" onClick={enter}>{who ? `Enter as ${who}` : "Enter the campaign"}</button>}
-          {you.role === "spectator" && <button className="btn" onClick={() => { sessionStorage.setItem("tdd-entered", "1"); setLogin(true); }}>Log in</button>}
+          {you.role === "spectator" ? (<>
+            <button className="btn enter" onClick={() => { sessionStorage.setItem("tdd-entered", "1"); setLogin(true); }}>Log in to your realm</button>
+            {state && <button className="btn enter alt" onClick={enter}>Watch as a visitor</button>}
+          </>) : state && <button className="btn enter" onClick={enter}>Enter as {who}</button>}
         </div>
         {login && <LoginDialog onClose={() => setLogin(false)} factions={state?.factions || []} />}
         {!state && you.role === "gm" && <GmPanel c={c} act={act} toast={toasts.push} />}
@@ -169,12 +174,14 @@ export default function Game() {
           </select>
         )}
         {you.role === "gm" && <button className="btn sm" onClick={() => setWorkshop(true)}>⚒ Workshop</button>}
+        <button className="btn sm ghost" title={sound ? "Mute interface sounds" : "Turn interface sounds on"} aria-pressed={sound}
+          onClick={() => { setSound(!sound); setSoundState(!sound); }}>{sound ? "🔊" : "🔇"}</button>
         <span className={`dot ${c.status}`} title={`${c.status} · online: ${c.online.map((o) => o.name).join(", ")}`} />
         {you.role === "spectator" ? (
           <button className="btn" onClick={() => setLogin(true)}>Log in</button>
         ) : (
-          <button className="btn ghost" onClick={async () => { await fetch("/auth/logout", { method: "POST" }); location.reload(); }}>
-            {you.role === "gm" ? "GM" : you.name || "Player"} · log out
+          <button className="btn sm ghost" onClick={async () => { await fetch("/auth/logout", { method: "POST" }); location.reload(); }}>
+            {you.role === "gm" ? "GM · log out" : "Log out"}
           </button>
         )}
       </header>
