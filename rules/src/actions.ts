@@ -1,0 +1,576 @@
+import { ARMY_CAP, BARRACKS_UPGRADE_COST, BLD, GARRISON, SETTLEMENT_REVENUE, SETTLEMENT_UPGRADE, TRADE, UNITS } from "./data";
+import {
+  army, barracksLevel, canServe, fac, forgeRank, holdout, pairKey, playerFactions, prov, syncMen, tradeLevel, unitsCost, zealCap,
+} from "./economy";
+import { pathTo, reachableFrom } from "./movement";
+import { loseCapitalIfNeeded, resolveOrders, resolveSeason } from "./turn";
+import type { Actor, Army, Faction, GameState, LogLine, Province } from "./types";
+
+/* ---------------- action messages ---------------- */
+export type PlayerAction =
+  | { type: "setOrder"; army: string; to: string }
+  | { type: "clearOrder"; army: string }
+  | { type: "recruit"; at: string; units: string[]; name?: string }
+  | { type: "reinforce"; army: string; units: string[] }
+  | { type: "disband"; army: string; index: number }
+  | { type: "transfer"; army: string; index: number; into: string }
+  | { type: "merge"; army: string; into: string }
+  | { type: "split"; army: string }
+  | { type: "rename"; army: string; name: string }
+  | { type: "build"; province: string; key: string }
+  | { type: "upgradeBarracks"; province: string }
+  | { type: "upgradeTrade"; province: string; key: string }
+  | { type: "upgradeSettlement"; province: string }
+  | { type: "cancelJob"; province: string; job: number | "upg" }
+  | { type: "endTurn" };
+
+export type GmAction =
+  | { type: "gm.resolveOrders" }
+  | { type: "gm.approveTurn" }
+  | { type: "gm.unready"; faction: string }
+  | { type: "gm.forceReady"; faction: string }
+  | { type: "gm.setDeadline"; deadline: string | null }
+  | { type: "gm.moveArmy"; army: string; to: string }
+  | { type: "gm.createArmy"; faction: string; at: string; units?: string[]; men?: number; name?: string; holy?: boolean }
+  | { type: "gm.deleteArmy"; army: string }
+  | { type: "gm.editArmy"; army: string; patch: Partial<Pick<Army, "name" | "faction" | "men" | "units" | "xp" | "fort" | "holy">> }
+  | { type: "gm.editFaction"; faction: string; patch: Partial<Omit<Faction, "id">> }
+  | { type: "gm.createFaction"; id: string; name?: string; color?: string; npc?: boolean }
+  | { type: "gm.editProvince"; province: string; patch: Partial<Pick<Province, "name" | "owner" | "tier" | "terrain" | "value" | "move" | "garrison" | "coastal" | "bld" | "bldLevel">> }
+  | { type: "gm.completeJob"; province: string; job: number | "upg" }
+  | { type: "gm.declineJob"; province: string; job: number | "upg" }
+  | { type: "gm.makeAvailable"; province: string; key: string; faction: string }
+  | { type: "gm.removeAvailable"; province: string; key: string }
+  | { type: "gm.diplomacy"; op: "war" | "peace" | "ally" | "unally" | "truce" | "endTruce"; a: string; b: string; seasons?: number }
+  | { type: "gm.claim"; province: string; faction: string | null; mode: "occupy" | "annex" | "clear" }
+  | { type: "gm.siege"; province: string; op: "start" | "lift" | "adjust"; by?: string; delta?: number }
+  | { type: "gm.raid"; province: string; by: string | null }
+  | { type: "gm.battle"; province: string; victor: string | null; losses: Record<string, number> }
+  | { type: "gm.clearContest"; province: string }
+  | { type: "gm.setClock"; turn?: number; season?: GameState["season"]; year?: number }
+  | { type: "gm.note"; txt: string; kind?: LogLine["kind"] };
+
+export type Action = PlayerAction | GmAction;
+
+export class RuleError extends Error {}
+const fail = (msg: string): never => { throw new RuleError(msg); };
+const n = (v: number) => Math.round(v).toLocaleString("en");
+
+export interface ActionResult {
+  ok: boolean;
+  error?: string;
+  log: LogLine[];
+}
+
+/**
+ * Apply one action to the state, in place. Throws nothing: rule failures come back as { ok: false, error }
+ * and leave the state untouched (the caller passes a clone, or discards on failure).
+ */
+export function applyAction(s: GameState, actor: Actor, action: Action): ActionResult {
+  const log: LogLine[] = [];
+  const L = (txt: string, kind: LogLine["kind"] = "", only?: string) => log.push(only ? { txt, kind, only } : { txt, kind });
+  try {
+    if (action.type.startsWith("gm.")) {
+      if (actor.role !== "gm") fail("Only the GM can do that.");
+      gmAction(s, action as GmAction, L);
+    } else {
+      if (actor.role === "spectator") fail("Log in to give orders.");
+      playerAction(s, actor, action as PlayerAction, L);
+    }
+    return { ok: true, log };
+  } catch (e) {
+    if (e instanceof RuleError) return { ok: false, error: e.message, log: [] };
+    throw e;
+  }
+}
+
+type Log = (txt: string, kind?: LogLine["kind"], only?: string) => void;
+
+const mustArmy = (s: GameState, id: string) => army(s, id) || fail("That host no longer exists.");
+const mustProv = (s: GameState, id: string) => prov(s, id) || fail(`No province ${id}.`);
+const mustFac = (s: GameState, id: string) => fac(s, id) || fail(`No realm ${id}.`);
+const pay = (f: Faction, cost: number) => {
+  if (f.treasury < cost) fail(`${f.name} holds only ${n(f.treasury)} of ${n(cost)} castas.`);
+  f.treasury -= cost;
+};
+const checkUnits = (keys: string[]) => {
+  if (!Array.isArray(keys) || !keys.length) fail("Add at least one regiment.");
+  for (const k of keys) if (!UNITS[k]) fail(`Unknown unit ${k}.`);
+};
+/** The regiments may be raised at p: Barracks there, every tier ≤ its level. */
+const checkBarracks = (p: Province, keys: string[]) => {
+  const level = barracksLevel(p);
+  if (!level) fail(`${p.id} has no Barracks — build Barracks I before recruiting.`);
+  const tooHigh = keys.find((k) => UNITS[k].tier > level);
+  if (tooHigh) fail(`${p.id}'s Barracks is Level ${level}; ${UNITS[tooHigh].name} is Tier ${UNITS[tooHigh].tier}.`);
+};
+const foreignNote = (keys: string[], fid: string) => {
+  const foreign = keys.filter((k) => !canServe(UNITS[k], fid)).length;
+  return foreign ? ` — ${foreign} regiment${foreign === 1 ? "" : "s"} from another roster, GM's call` : "";
+};
+function dropIfEmpty(s: GameState, a: Army) {
+  if (a.units && !a.units.length) s.armies = s.armies.filter((x) => x !== a);
+}
+function newArmy(s: GameState, fields: Omit<Army, "id" | "order" | "fort" | "men"> & Partial<Army>): Army {
+  const a: Army = { id: "a" + s.nextArmyId++, order: null, fort: false, men: 0, ...fields };
+  syncMen(a);
+  s.armies.push(a);
+  return a;
+}
+
+/* ---------------- player actions ---------------- */
+function playerAction(s: GameState, actor: Actor, act: PlayerAction, L: Log) {
+  const gm = actor.role === "gm";
+  const me = actor.role === "player" ? actor.faction : null;
+  /** The realm this action is for, and whether this actor may act for it now. */
+  const actFor = (fid: string) => {
+    if (gm) return mustFac(s, fid);
+    if (fid !== me) fail("That is not your realm.");
+    if (s.phase !== "orders") fail("Orders are closed — the GM is reviewing the season.");
+    if (s.ready.includes(fid)) fail("You have ended your turn. Ask the GM to reopen it.");
+    return mustFac(s, fid);
+  };
+
+  switch (act.type) {
+    case "setOrder": {
+      const a = mustArmy(s, act.army);
+      actFor(a.faction);
+      if (act.to === a.at) fail("The host is already there.");
+      const path = pathTo(reachableFrom(s, a.at, s.allowance, a.faction), a.at, act.to);
+      if (!path) fail(`${act.to} is out of reach this season (${s.allowance} movement).`);
+      a.order = { to: act.to, path: path! };
+      return;
+    }
+    case "clearOrder": {
+      const a = mustArmy(s, act.army);
+      actFor(a.faction);
+      a.order = null;
+      return;
+    }
+    case "recruit": {
+      const p = mustProv(s, act.at);
+      const fid = gm ? p.owner || fail("Unclaimed ground — use GM create host.") : me!;
+      const f = actFor(fid);
+      checkUnits(act.units);
+      if (act.units.length > ARMY_CAP) fail(`A host holds at most ${ARMY_CAP} regiments.`);
+      if (!gm) {
+        if (p.owner !== fid) fail(`${p.id} is not yours.`);
+        if (p.occ) fail(`${p.id} is occupied.`);
+        checkBarracks(p, act.units);
+      }
+      const cost = unitsCost(act.units);
+      pay(f, cost);
+      const xp = forgeRank(p);
+      const a = newArmy(s, { name: (act.name || "").trim().slice(0, 60) || `Host of ${p.id}`, faction: fid, at: p.id, units: act.units.slice(), xp: act.units.map(() => xp), holy: false });
+      L(`${f.name} mustered ${a.name} at ${p.id} (${act.units.length} regiments · ${n(cost)} castas)${foreignNote(act.units, fid)}`);
+      return;
+    }
+    case "reinforce": {
+      const a = mustArmy(s, act.army);
+      const f = actFor(a.faction);
+      checkUnits(act.units);
+      if (!a.units) fail("Free-form hosts cannot take regiments; ask the GM to convert it.");
+      if (a.units!.length + act.units.length > ARMY_CAP) fail(`A host holds at most ${ARMY_CAP} regiments.`);
+      const p = mustProv(s, a.at);
+      if (!gm) {
+        if (p.owner !== a.faction || p.occ) fail(`${a.name} must stand in its own realm's territory to be reinforced.`);
+        checkBarracks(p, act.units);
+      }
+      const cost = a.holy ? 0 : unitsCost(act.units);
+      pay(f, cost);
+      const xp = forgeRank(p);
+      a.units!.push(...act.units);
+      a.xp = [...(a.xp || []), ...act.units.map(() => xp)];
+      syncMen(a);
+      L(`${f.name} reinforced ${a.name} at ${a.at} (+${act.units.length} · ${n(cost)} castas)${foreignNote(act.units, a.faction)}`);
+      return;
+    }
+    case "disband": {
+      const a = mustArmy(s, act.army);
+      const f = actFor(a.faction);
+      const k = a.units?.[act.index] ?? fail("No such regiment.");
+      a.units!.splice(act.index, 1);
+      a.xp?.splice(act.index, 1);
+      syncMen(a);
+      const refund = a.holy ? 0 : UNITS[k]?.cost || 0;
+      f.treasury += refund;
+      L(`${f.name} disbanded ${UNITS[k]?.name || k} from ${a.name}${refund ? ` (${n(refund)} refunded)` : ""}`);
+      dropIfEmpty(s, a);
+      return;
+    }
+    case "transfer":
+    case "merge": {
+      const a = mustArmy(s, act.army), b = mustArmy(s, act.into);
+      actFor(a.faction);
+      if (a === b || a.faction !== b.faction || a.at !== b.at) fail("Both hosts must be yours and stand in the same province.");
+      if (!a.units || !b.units) fail("Free-form hosts cannot exchange regiments.");
+      if (a.holy !== b.holy) fail("Holy hosts only combine with holy hosts.");
+      if (a.order || b.order) fail("Clear the hosts' march orders first.");
+      const idx = act.type === "transfer" ? [act.index] : a.units!.map((_, i) => i);
+      if (act.type === "transfer" && a.units![act.index] === undefined) fail("No such regiment.");
+      if (b.units!.length + idx.length > ARMY_CAP) fail(`${b.name} would exceed ${ARMY_CAP} regiments.`);
+      for (const i of idx.slice().reverse()) {
+        b.units!.push(a.units![i]);
+        (b.xp ||= []).push(a.xp?.[i] || 0);
+      }
+      for (const i of idx.slice().reverse()) { a.units!.splice(i, 1); a.xp?.splice(i, 1); }
+      syncMen(a); syncMen(b);
+      L(act.type === "merge" ? `${a.name} merged into ${b.name} at ${a.at}` : `A regiment of ${a.name} joined ${b.name} at ${a.at}`);
+      dropIfEmpty(s, a);
+      return;
+    }
+    case "split": {
+      const a = mustArmy(s, act.army);
+      actFor(a.faction);
+      if (!a.units || a.units.length < 2) fail("A host needs at least two regiments to split.");
+      if (a.order) fail("Clear the host's march order first.");
+      const own = a.units!;
+      const half = Math.floor(own.length / 2);
+      const units = own.splice(own.length - half), xp = (a.xp || []).splice(own.length);
+      syncMen(a);
+      const d = newArmy(s, { name: `${a.name} (detachment)`, faction: a.faction, at: a.at, units, xp, holy: a.holy });
+      L(`${a.name} split off ${d.name} at ${a.at}`);
+      return;
+    }
+    case "rename": {
+      const a = mustArmy(s, act.army);
+      actFor(a.faction);
+      const name = String(act.name || "").trim().slice(0, 60);
+      if (!name) fail("Give the host a name.");
+      a.name = name;
+      return;
+    }
+    case "build": {
+      const p = mustProv(s, act.province);
+      const slot = p.available.find((x) => x.key === act.key) || fail("That building has not been made available here.");
+      const fid = slot!.for || p.owner || fail("No realm may build this.");
+      const f = actFor(fid!);
+      if (p.bld.includes(act.key) || p.queue.some((j) => j.key === act.key)) fail("Already built or queued.");
+      const cost = BLD[act.key]?.cost ?? fail("Unknown building.");
+      pay(f, cost!);
+      p.queue.push({ key: act.key, kind: "build", payer: fid!, cost: cost!, turn: s.turn });
+      L(`${f.name} starts construction: ${BLD[act.key].n} at ${p.id} (${n(cost!)} castas)`);
+      return;
+    }
+    case "upgradeBarracks": {
+      const p = mustProv(s, act.province);
+      const f = actFor(p.owner || fail("Unclaimed."));
+      const toLevel = barracksLevel(p) + 1;
+      if (toLevel < 2) fail("There is no Barracks here.");
+      if (toLevel > 4) fail("The Barracks is at its highest level.");
+      if (p.queue.some((j) => j.key === "barracks")) fail("An upgrade is already queued.");
+      const cost = BARRACKS_UPGRADE_COST[toLevel];
+      pay(f, cost);
+      p.queue.push({ key: "barracks", kind: "barracksUpgrade", toLevel, payer: f.id, cost, turn: s.turn });
+      L(`${f.name} starts upgrading Barracks at ${p.id} to Level ${toLevel} (${n(cost)} castas)`);
+      return;
+    }
+    case "upgradeTrade": {
+      const p = mustProv(s, act.province);
+      const f = actFor(p.owner || fail("Unclaimed."));
+      const level = tradeLevel(p, act.key);
+      if (!level) fail("That building is not here.");
+      if (level >= 5) fail("Already at level 5.");
+      if (p.queue.some((j) => j.key === act.key)) fail("An upgrade is already queued.");
+      const cost = TRADE[act.key].l[level][0];
+      pay(f, cost);
+      p.queue.push({ key: act.key, kind: "tradeUpgrade", toLevel: level + 1, payer: f.id, cost, turn: s.turn });
+      L(`${f.name} starts upgrading ${TRADE[act.key].n} at ${p.id} to Level ${level + 1} (${n(cost)} castas)`);
+      return;
+    }
+    case "upgradeSettlement": {
+      const p = mustProv(s, act.province);
+      const f = actFor(p.owner || fail("Unclaimed."));
+      if (p.tier >= 4) fail("Already a grand city.");
+      if (p.upg) fail("An upgrade is already under way.");
+      const u = SETTLEMENT_UPGRADE[p.tier + 1];
+      pay(f, u.cost);
+      p.upg = { toTier: p.tier + 1, payer: f.id, cost: u.cost };
+      L(`${f.name} starts construction: ${p.id} → ${u.n} (${n(u.cost)} castas)`);
+      return;
+    }
+    case "cancelJob": {
+      const p = mustProv(s, act.province);
+      const job = act.job === "upg" ? p.upg : p.queue[act.job];
+      if (!job) fail("No such construction.");
+      const f = actFor(job!.payer);
+      refundJob(p, act.job);
+      f.treasury += job!.cost;
+      L(`${f.name} cancels construction at ${p.id} (${n(job!.cost)} refunded)`);
+      return;
+    }
+    case "endTurn": {
+      if (gm) fail("The GM ends turns with Force ready.");
+      const f = actFor(me!);
+      s.ready.push(f.id);
+      L(`${f.name} has given its orders.`, "turn");
+      maybeResolve(s, L);
+      return;
+    }
+  }
+  fail("Unknown action.");
+}
+
+function refundJob(p: Province, job: number | "upg") {
+  if (job === "upg") p.upg = null;
+  else p.queue.splice(job, 1);
+}
+
+/** When every realm is ready, orders resolve at once. */
+export function maybeResolve(s: GameState, L: Log) {
+  if (s.phase !== "orders") return false;
+  const waiting = playerFactions(s).filter((f) => !s.ready.includes(f));
+  if (waiting.length) return false;
+  resolveOrders(s, L);
+  return true;
+}
+
+/* ---------------- GM actions ---------------- */
+function gmAction(s: GameState, act: GmAction, L: Log) {
+  switch (act.type) {
+    case "gm.resolveOrders":
+      if (s.phase !== "orders") fail("Orders are already resolved.");
+      resolveOrders(s, L);
+      return;
+    case "gm.approveTurn":
+      if (s.phase !== "review") fail("Resolve the orders first.");
+      resolveSeason(s, L);
+      return;
+    case "gm.unready":
+      s.ready = s.ready.filter((f) => f !== act.faction);
+      L(`The GM reopens ${mustFac(s, act.faction).name}'s turn.`, "turn");
+      return;
+    case "gm.forceReady": {
+      const f = mustFac(s, act.faction);
+      if (!s.ready.includes(f.id)) s.ready.push(f.id);
+      L(`The GM ends ${f.name}'s turn.`, "turn");
+      maybeResolve(s, L);
+      return;
+    }
+    case "gm.setDeadline":
+      if (act.deadline !== null && Number.isNaN(Date.parse(act.deadline))) fail("Invalid deadline.");
+      s.deadline = act.deadline;
+      return;
+    case "gm.moveArmy": {
+      const a = mustArmy(s, act.army);
+      mustProv(s, act.to);
+      L(`${a.name} moved ${a.at} → ${act.to} (GM)`);
+      a.at = act.to; a.order = null; a.fort = false;
+      return;
+    }
+    case "gm.createArmy": {
+      mustFac(s, act.faction); mustProv(s, act.at);
+      if (act.units) checkUnits(act.units);
+      const a = newArmy(s, { name: act.name || `Host of ${act.at}`, faction: act.faction, at: act.at, units: act.units || null, xp: act.units ? act.units.map(() => 0) : null, holy: !!act.holy });
+      if (!act.units) a.men = Math.max(0, Math.round(act.men || 0));
+      L(`${act.faction} raised ${a.name} at ${act.at}${a.holy ? " — a holy host" : ""}`, "battle");
+      return;
+    }
+    case "gm.deleteArmy": {
+      const a = mustArmy(s, act.army);
+      s.armies = s.armies.filter((x) => x !== a);
+      L(`${a.name} (${a.faction}) disbanded by the GM`);
+      return;
+    }
+    case "gm.editArmy": {
+      const a = mustArmy(s, act.army);
+      const p = act.patch;
+      if (p.faction) mustFac(s, p.faction);
+      if (p.units) checkUnits(p.units);
+      Object.assign(a, pick(p, ["name", "faction", "men", "units", "xp", "fort", "holy"]));
+      if (a.units && (!a.xp || a.xp.length !== a.units.length)) a.xp = a.units.map((_, i) => a.xp?.[i] || 0);
+      syncMen(a);
+      return;
+    }
+    case "gm.editFaction": {
+      const f = mustFac(s, act.faction);
+      const p = act.patch;
+      if (p.capital) mustProv(s, p.capital);
+      const before = { treasury: f.treasury, zeal: f.zeal };
+      Object.assign(f, pick(p, ["name", "color", "treasury", "capital", "zeal", "npc"]));
+      if (p.treasury !== undefined && p.treasury !== before.treasury) L(`GM treasury adjustment: ${f.name} ${n(before.treasury)} → ${n(f.treasury)}`);
+      if (p.zeal !== undefined && p.zeal !== before.zeal) L(`GM sets ${f.name}'s Zeal to ${f.zeal}✦`);
+      return;
+    }
+    case "gm.createFaction": {
+      const id = act.id.trim();
+      if (!id || fac(s, id)) fail("That realm id is taken or empty.");
+      s.factions.push({ id, name: act.name || id, color: act.color || "#888888", treasury: 0, capital: null, zeal: 0, npc: !!act.npc });
+      L(`A new realm rises: ${act.name || id}`, "turn");
+      return;
+    }
+    case "gm.editProvince": {
+      const p = mustProv(s, act.province);
+      const patch = act.patch;
+      if (patch.owner !== undefined && patch.owner !== p.owner) {
+        if (patch.owner) mustFac(s, patch.owner);
+        loseCapitalIfNeeded(s, p.owner, patch.owner, p.id, L);
+        L(`${p.id} passes to ${patch.owner || "no one"} (GM)`);
+      }
+      Object.assign(p, pick(patch, ["name", "owner", "tier", "terrain", "value", "move", "garrison", "coastal", "bld", "bldLevel"]));
+      if (patch.tier !== undefined) p.value = SETTLEMENT_REVENUE[p.tier] ?? p.value;
+      return;
+    }
+    case "gm.completeJob": {
+      const p = mustProv(s, act.province);
+      if (act.job === "upg") {
+        const u = p.upg || fail("No settlement upgrade queued.");
+        p.tier = u!.toTier;
+        p.value = SETTLEMENT_REVENUE[p.tier];
+        p.garrison = Math.max(p.garrison, GARRISON[p.tier]);
+        p.upg = null;
+        L(`${p.id} is now a ${SETTLEMENT_UPGRADE[p.tier].n}`);
+        return;
+      }
+      const j = p.queue[act.job] || fail("No such job.");
+      if (j!.kind === "build") {
+        if (!p.bld.includes(j!.key)) p.bld.push(j!.key);
+        if (TRADE[j!.key] || j!.key === "barracks") p.bldLevel[j!.key] = 1;
+        p.available = p.available.filter((x) => x.key !== j!.key);
+      } else p.bldLevel[j!.key] = j!.toLevel!;
+      p.queue.splice(act.job, 1);
+      L(`Construction complete: ${(BLD[j!.key] || TRADE[j!.key])?.n || j!.key}${j!.toLevel ? ` Level ${j!.toLevel}` : ""} at ${p.id}`);
+      return;
+    }
+    case "gm.declineJob": {
+      const p = mustProv(s, act.province);
+      const job = act.job === "upg" ? p.upg : p.queue[act.job];
+      if (!job) fail("No such job.");
+      refundJob(p, act.job);
+      const f = fac(s, job!.payer);
+      if (f) f.treasury += job!.cost;
+      L(`The GM declines construction at ${p.id} — ${n(job!.cost)} refunded to ${job!.payer}`);
+      return;
+    }
+    case "gm.makeAvailable": {
+      const p = mustProv(s, act.province);
+      mustFac(s, act.faction);
+      if (!BLD[act.key]) fail("Unknown building.");
+      p.available = p.available.filter((x) => x.key !== act.key).concat({ key: act.key, for: act.faction });
+      L(`${act.faction} may construct ${BLD[act.key].n} at ${p.id}.`, "", act.faction);
+      return;
+    }
+    case "gm.removeAvailable": {
+      const p = mustProv(s, act.province);
+      p.available = p.available.filter((x) => x.key !== act.key);
+      return;
+    }
+    case "gm.diplomacy": {
+      const a = mustFac(s, act.a), b = mustFac(s, act.b);
+      if (a === b) fail("Choose two different realms.");
+      const k = pairKey(a.id, b.id);
+      const drop = (arr: string[]) => arr.filter((x) => x !== k);
+      switch (act.op) {
+        case "war": s.wars = drop(s.wars).concat(k); s.allies = drop(s.allies); delete s.truces[k]; L(`${a.name} declares war on ${b.name}`, "battle"); break;
+        case "peace": s.wars = drop(s.wars); L(`${a.name} and ${b.name} make peace`, "battle"); break;
+        case "ally": s.allies = drop(s.allies).concat(k); s.wars = drop(s.wars); L(`${a.name} and ${b.name} are now allies`); break;
+        case "unally": s.allies = drop(s.allies); L(`The alliance of ${a.name} and ${b.name} is dissolved`); break;
+        case "truce": s.wars = drop(s.wars); s.truces[k] = act.seasons || 2; L(`${a.name} and ${b.name} agree a truce (${s.truces[k]} seasons)`); break;
+        case "endTruce": delete s.truces[k]; L(`The truce between ${a.name} and ${b.name} ends`); break;
+      }
+      return;
+    }
+    case "gm.claim": {
+      const p = mustProv(s, act.province);
+      if (act.mode === "clear" || !act.faction) { p.occ = null; L(`Occupation of ${p.id} lifted`); return; }
+      mustFac(s, act.faction);
+      if (act.mode === "occupy") {
+        if (p.owner === act.faction) fail("A realm cannot occupy its own land.");
+        p.occ = { by: act.faction };
+        L(`${act.faction} occupied ${p.id}${p.owner ? ` (held by ${p.owner})` : ""}`);
+      } else {
+        loseCapitalIfNeeded(s, p.owner, act.faction, p.id, L);
+        L(`${act.faction} annexed ${p.id}${p.owner ? ` from ${p.owner}` : ""}`);
+        p.owner = act.faction; p.occ = null;
+      }
+      return;
+    }
+    case "gm.siege": {
+      const p = mustProv(s, act.province);
+      if (act.op === "start") {
+        if (p.tier < 2) fail("Only fortified cities (tier 2+) can be besieged.");
+        mustFac(s, act.by || "");
+        p.siege = { by: act.by!, turns: holdout(p) };
+        L(`${act.by} lays siege to ${p.id} — it can hold ${p.siege.turns} seasons`, "battle");
+      } else if (act.op === "lift") {
+        if (!p.siege) fail("No siege here.");
+        L(`The siege of ${p.id} is lifted`, "battle");
+        p.siege = null;
+      } else {
+        const siege = p.siege || fail("No siege here.");
+        siege.turns = Math.max(1, siege.turns + (act.delta || 0));
+      }
+      return;
+    }
+    case "gm.raid": {
+      const p = mustProv(s, act.province);
+      if (act.by) mustFac(s, act.by);
+      p.raid = act.by ? { by: act.by } : null;
+      if (act.by) L(`${act.by} raids ${p.id}`, "battle");
+      return;
+    }
+    case "gm.battle": {
+      const p = mustProv(s, act.province);
+      const lostUnits: Record<string, string[]> = {};
+      for (const [fid, men] of Object.entries(act.losses || {})) {
+        const hosts = s.armies.filter((a) => a.at === p.id && a.faction === fid);
+        const tot = hosts.reduce((t, a) => t + a.men, 0) || 1;
+        for (const a of hosts) (lostUnits[fid] ||= []).push(...applyLoss(a, Math.round((men * a.men) / tot)));
+      }
+      const sides = [...new Set(s.armies.filter((a) => a.at === p.id).map((a) => a.faction))];
+      if (act.victor) {
+        for (const fid of sides) {
+          if (fid === act.victor) continue;
+          for (const a of s.armies.filter((x) => x.at === p.id && x.faction === fid && x.men > 0)) {
+            const back = p.adj.find((id) => prov(s, id)?.owner === fid);
+            if (back) { a.at = back; a.fort = false; }
+          }
+        }
+        L(`${act.victor} won the battle at ${p.id} — ${Object.entries(act.losses).map(([f, m]) => `${f} lost ${n(m)}`).join(", ")}`, "battle");
+      } else L(`Battle at ${p.id} ended without decision`, "battle");
+      for (const [fid, ks] of Object.entries(lostUnits)) for (const k of ks) L(`${fid} struck ${UNITS[k]?.name || k} from the rolls`, "battle");
+      s.armies = s.armies.filter((a) => a.men > 0);
+      s.contested = s.contested.filter((c) => c.at !== p.id);
+      return;
+    }
+    case "gm.clearContest":
+      s.contested = s.contested.filter((c) => c.at !== act.province);
+      return;
+    case "gm.setClock":
+      if (act.turn !== undefined) s.turn = Math.max(1, Math.floor(act.turn));
+      if (act.season) s.season = act.season;
+      if (act.year !== undefined) s.year = Math.floor(act.year);
+      L(`The GM sets the clock to turn ${s.turn}, ${s.season} ${s.year}`, "turn");
+      return;
+    case "gm.note":
+      L(String(act.txt).slice(0, 500), act.kind || "");
+      return;
+  }
+  fail("Unknown GM action.");
+}
+
+/** Remove regiments cheapest-first until `men` losses are covered. */
+export function applyLoss(a: Army, men: number): string[] {
+  if (!a.units) { a.men = Math.max(0, a.men - men); return []; }
+  const lost: string[] = [];
+  let rem = men;
+  while (rem > 0 && a.units.length) {
+    let bi = 0;
+    a.units.forEach((k, i) => { if ((UNITS[k]?.cost || 0) < (UNITS[a.units![bi]]?.cost || 0)) bi = i; });
+    const um = UNITS[a.units[bi]]?.men || 1;
+    if (rem < um / 2) break;
+    lost.push(a.units.splice(bi, 1)[0]);
+    a.xp?.splice(bi, 1);
+    rem -= um;
+  }
+  syncMen(a);
+  return lost;
+}
+
+function pick<T extends object, K extends keyof T>(o: T, keys: K[]): Partial<T> {
+  const out: Partial<T> = {};
+  for (const k of keys) if (o[k] !== undefined) out[k] = o[k];
+  return out;
+}
+
+export { zealCap };

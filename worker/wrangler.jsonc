@@ -1,0 +1,28 @@
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "tdd-live",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  // The Next.js static export is served by the same Worker, so cookies stay same-origin.
+  "assets": {
+    "directory": "../web/out",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*", "/auth/*", "/ws"]
+  },
+  "durable_objects": {
+    "bindings": [{ "name": "CAMPAIGN", "class_name": "Campaign" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Campaign"] }],
+  "d1_databases": [
+    // Create with `npx wrangler d1 create tdd` and paste the id here.
+    { "binding": "DB", "database_name": "tdd", "database_id": "00000000-0000-0000-0000-000000000000" }
+  ],
+  "vars": {
+    // Discord application id (public). Secret parts go in `wrangler secret put` / .dev.vars.
+    "DISCORD_CLIENT_ID": "",
+    // Comma-separated Discord user ids that always get the GM role.
+    "GM_DISCORD_IDS": ""
+  }
+}

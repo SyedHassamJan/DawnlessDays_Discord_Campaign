@@ -1,0 +1,151 @@
+"use client";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { fac, incomeOf, playerFactions, reachableFrom, upkeepOf, type Action } from "@tdd/rules";
+import { useCampaign } from "@/lib/useCampaign";
+import MapView, { type MapMode } from "./MapView";
+import ProvincePanel from "./ProvincePanel";
+import GmPanel from "./GmPanel";
+import LoginDialog from "./LoginDialog";
+import LogPanel from "./LogPanel";
+import { Confirm, emblem, fmt, Toasts, useToasts } from "./ui";
+
+export default function Game() {
+  const c = useCampaign();
+  const { state, you } = c;
+  const toasts = useToasts();
+  const [mode, setMode] = useState<MapMode>("political");
+  const [selected, setSelected] = useState<string | null>(null);
+  const [ordering, setOrdering] = useState<string | null>(null); // army id awaiting a destination
+  const [panel, setPanel] = useState<"province" | "gm" | "log">("log");
+  const [login, setLogin] = useState(false);
+  const [confirmEnd, setConfirmEnd] = useState(false);
+
+  useEffect(() => {
+    const q = new URLSearchParams(location.search);
+    if (q.get("login") === "failed") toasts.push("Discord login failed — try again.", "err");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const act = useCallback(async (a: Action, ok?: string) => {
+    try { await c.act(a); if (ok) toasts.push(ok); return true; }
+    catch (e) { toasts.push((e as Error).message, "err"); return false; }
+  }, [c, toasts]);
+
+  const orderingArmy = state && ordering ? state.armies.find((a) => a.id === ordering) : undefined;
+  const reach = useMemo(() => {
+    if (!state || !orderingArmy) return null;
+    const r = reachableFrom(state, orderingArmy.at, state.allowance, orderingArmy.faction);
+    return new Set(Object.keys(r.dist).filter((id) => id !== orderingArmy.at));
+  }, [state, orderingArmy]);
+
+  const onPick = useCallback((id: string | null) => {
+    if (orderingArmy && id && reach?.has(id)) {
+      act({ type: "setOrder", army: orderingArmy.id, to: id }, `${orderingArmy.name} will march to ${id}`);
+      setOrdering(null);
+      return;
+    }
+    if (orderingArmy && you.role === "gm" && id) {
+      act({ type: "gm.moveArmy", army: orderingArmy.id, to: id });
+      setOrdering(null);
+      return;
+    }
+    setOrdering(null);
+    setSelected(id);
+    if (id) setPanel("province");
+  }, [orderingArmy, reach, you.role, act]);
+
+  if (!state) {
+    return (
+      <div className="splash">
+        <h1>Age of Men</h1>
+        <p>{c.status === "unavailable" ? "The campaign has not been set up yet. The GM must log in and import it." : c.status === "closed" ? "Reconnecting…" : "Connecting…"}</p>
+        <button className="btn" onClick={() => setLogin(true)}>Log in</button>
+        {login && <LoginDialog onClose={() => setLogin(false)} factions={[]} />}
+        {you.role === "gm" && <GmPanel c={c} act={act} toast={toasts.push} />}
+      </div>
+    );
+  }
+
+  const me = you.role === "player" ? fac(state, you.faction) : undefined;
+  const players = playerFactions(state);
+  const ready = state.ready.filter((f) => players.includes(f));
+  const iAmReady = !!me && state.ready.includes(me.id);
+  const income = me ? incomeOf(state, me.id).total : 0;
+  const upkeep = me ? upkeepOf(state, me.id).total : 0;
+
+  return (
+    <div className="app">
+      <header className="top">
+        <div className="brand">Age of Men</div>
+        <div className="clock">
+          <b>{state.season} {state.year}</b> · turn {state.turn}
+          <span className={`phase ${state.phase}`}>{state.phase === "orders" ? `Orders · ${ready.length}/${players.length} ready` : "GM review"}</span>
+          {state.deadline && state.phase === "orders" && <span className="dim"> · resolves {new Date(state.deadline).toLocaleString()}</span>}
+        </div>
+        {me && (
+          <div className="realm">
+            {emblem(me.id)} <b style={{ color: me.color }}>{me.name}</b>
+            <span title="Treasury">◈ {fmt(me.treasury)}</span>
+            <span title="Income − upkeep per season" className={income - upkeep < 0 ? "neg" : "pos"}>{income - upkeep >= 0 ? "+" : ""}{fmt(income - upkeep)}</span>
+            <span title="Zeal">✦ {me.zeal}</span>
+            {state.phase === "orders" && !iAmReady && <button className="btn primary" onClick={() => setConfirmEnd(true)}>End turn</button>}
+            {state.phase === "orders" && iAmReady && <span className="badge">Orders sent — waiting for {players.length - ready.length} realm{players.length - ready.length === 1 ? "" : "s"}</span>}
+            {state.phase === "review" && <span className="badge">Awaiting GM review</span>}
+          </div>
+        )}
+        <div className="spacer" />
+        <div className="modes">
+          {(["political", "settlement", "terrain"] as MapMode[]).map((m) => (
+            <button key={m} className={`btn sm ${mode === m ? "on" : ""}`} onClick={() => setMode(m)}>{m}</button>
+          ))}
+        </div>
+        <span className={`dot ${c.status}`} title={`${c.status} · online: ${c.online.join(", ")}`} />
+        {you.role === "spectator" ? (
+          <button className="btn" onClick={() => setLogin(true)}>Log in</button>
+        ) : (
+          <button className="btn ghost" onClick={async () => { await fetch("/auth/logout", { method: "POST" }); location.reload(); }}>
+            {you.role === "gm" ? "GM" : you.name || "Player"} · log out
+          </button>
+        )}
+      </header>
+
+      <main className="body">
+        <MapView state={state} mode={mode} selected={selected} reach={reach} onPick={onPick} />
+        {orderingArmy && (
+          <div className="banner">
+            {you.role === "gm" && orderingArmy.faction !== (me?.id ?? "") ? "GM move: click any province for " : "Choose where "}
+            <b>{orderingArmy.name}</b> {you.role === "gm" ? "" : "marches (highlighted = in reach)"}
+            <button className="btn sm" onClick={() => setOrdering(null)}>Cancel</button>
+          </div>
+        )}
+        <aside className="side">
+          <nav className="tabs">
+            <button className={panel === "province" ? "on" : ""} onClick={() => setPanel("province")}>Province</button>
+            <button className={panel === "log" ? "on" : ""} onClick={() => setPanel("log")}>Chronicle</button>
+            {you.role === "gm" && <button className={panel === "gm" ? "on" : ""} onClick={() => setPanel("gm")}>GM</button>}
+          </nav>
+          <div className="pane">
+            {panel === "province" && (selected
+              ? <ProvincePanel state={state} you={you} id={selected} act={act} onOrder={setOrdering} />
+              : <p className="dim">Click a province on the map.</p>)}
+            {panel === "log" && <LogPanel log={c.log} more={c.loadOlderLog} />}
+            {panel === "gm" && you.role === "gm" && <GmPanel c={c} act={act} toast={toasts.push} />}
+          </div>
+        </aside>
+      </main>
+
+      {login && <LoginDialog onClose={() => setLogin(false)} factions={state.factions} />}
+      {confirmEnd && me && (
+        <Confirm
+          title={`End ${me.name}'s turn?`}
+          body={<>Your orders are sent and <b>locked</b>: you cannot change them until the season is resolved (only the GM can reopen your turn).
+            {state.armies.some((a) => a.faction === me.id && a.order) ? "" : " You have not given any march orders."}</>}
+          confirm="End turn"
+          onCancel={() => setConfirmEnd(false)}
+          onConfirm={async () => { setConfirmEnd(false); setOrdering(null); await act({ type: "endTurn" }, "Turn ended — orders sent."); }}
+        />
+      )}
+      <Toasts items={toasts.items} />
+    </div>
+  );
+}

@@ -1,0 +1,838 @@
+{
+ "standard": {
+  "market": {
+   "n": "Market",
+   "cost": 0,
+   "tip": "No spreadsheet cost or income"
+  },
+  "port": {
+   "n": "Port",
+   "cost": 0,
+   "tip": "No spreadsheet cost or income"
+  },
+  "barracks": {
+   "n": "Barracks",
+   "cost": 1000,
+   "tip": "Level I recruits Tier 1 units; 50 upkeep per season"
+  },
+  "road": {
+   "n": "Road",
+   "cost": 0,
+   "tip": "No spreadsheet cost or income"
+  },
+  "moria_mines": {
+   "n": "Moria Mines",
+   "cost": 0,
+   "tip": "No spreadsheet cost or income"
+  },
+  "erebor_mines": {
+   "n": "Erebor Mines",
+   "cost": 0,
+   "tip": "No spreadsheet cost or income"
+  },
+  "slavers": {
+   "n": "Slavers",
+   "cost": 0,
+   "tip": "No spreadsheet cost or income"
+  },
+  "vineyards": {
+   "n": "Vineyards",
+   "cost": 0,
+   "tip": "No spreadsheet cost or income"
+  },
+  "horse_farm": {
+   "n": "Horse Farm",
+   "cost": 0,
+   "tip": "No spreadsheet cost or income"
+  },
+  "gem_mine": {
+   "n": "Gem Mine",
+   "cost": 850,
+   "tip": "+75 revenue per season at level 1"
+  },
+  "mithril_mine": {
+   "n": "Mithril Mine",
+   "cost": 1000,
+   "tip": "+75 revenue per season at level 1"
+  },
+  "gold_mine": {
+   "n": "Gold Mine",
+   "cost": 750,
+   "tip": "+50 revenue per season at level 1"
+  },
+  "silver_mine": {
+   "n": "Silver Mine",
+   "cost": 750,
+   "tip": "+60 revenue per season at level 1"
+  },
+  "iron_mine": {
+   "n": "Iron Mine",
+   "cost": 650,
+   "tip": "+50 revenue per season at level 1"
+  },
+  "pipeweed": {
+   "n": "Pipeweed Farm",
+   "cost": 0,
+   "tip": "No spreadsheet cost or income"
+  },
+  "grain_farm": {
+   "n": "Grain Farm",
+   "cost": 500,
+   "tip": "+50 revenue per season at level 1"
+  },
+  "livestock_farm": {
+   "n": "Livestock Farm",
+   "cost": 0,
+   "tip": "No spreadsheet cost or income"
+  },
+  "wool": {
+   "n": "Wool Production",
+   "cost": 0,
+   "tip": "No spreadsheet cost or income"
+  },
+  "dwarven_blacksmith": {
+   "n": "Dwarven Blacksmith",
+   "cost": 0,
+   "tip": "No spreadsheet cost or income"
+  },
+  "timber": {
+   "n": "Timber Yard",
+   "cost": 0,
+   "tip": "No spreadsheet cost or income"
+  },
+  "elven_workshop": {
+   "n": "Elven Craftsmanship Workshop",
+   "cost": 0,
+   "tip": "No spreadsheet cost or income"
+  },
+  "healing_herbs": {
+   "n": "Healing Herbs",
+   "cost": 0,
+   "tip": "No spreadsheet cost or income"
+  },
+  "fishery": {
+   "n": "Fishery",
+   "cost": 0,
+   "tip": "No spreadsheet cost or income"
+  },
+  "ship_docks": {
+   "n": "Ship Docks",
+   "cost": 0,
+   "tip": "No spreadsheet cost or income"
+  },
+  "salt_works": {
+   "n": "Salt Works",
+   "cost": 0,
+   "tip": "No spreadsheet cost or income"
+  },
+  "stone_quarry": {
+   "n": "Stone Quarry",
+   "cost": 500,
+   "tip": "+40 revenue per season at level 1"
+  },
+  "spice_market": {
+   "n": "Spice Market",
+   "cost": 0,
+   "tip": "No spreadsheet cost or income"
+  },
+  "exotic_goods": {
+   "n": "Exotic Goods",
+   "cost": 0,
+   "tip": "No spreadsheet cost or income"
+  },
+  "orcish_craftsmanship": {
+   "n": "Orcish Craftsmanship",
+   "cost": 0,
+   "tip": "No spreadsheet cost or income"
+  },
+  "copper_mine": {
+   "n": "Copper Mine",
+   "cost": 650,
+   "tip": "+50 revenue per season at level 1"
+  },
+  "exotic_animal_pen": {
+   "n": "Exotic Animal Pen",
+   "cost": 850,
+   "tip": "+60 revenue per season at level 1"
+  },
+  "goat_pen": {
+   "n": "Goat Pen",
+   "cost": 500,
+   "tip": "+50 revenue per season at level 1"
+  },
+  "sheep_pen": {
+   "n": "Sheep Pen",
+   "cost": 500,
+   "tip": "+50 revenue per season at level 1"
+  },
+  "healing_herb_garden": {
+   "n": "Healing Herb Garden",
+   "cost": 600,
+   "tip": "+60 revenue per season at level 1"
+  },
+  "timber_yard": {
+   "n": "Timber Yard",
+   "cost": 500,
+   "tip": "+40 revenue per season at level 1"
+  },
+  "fur_trappers_camp": {
+   "n": "Fur Trapper's Camp",
+   "cost": 600,
+   "tip": "+50 revenue per season at level 1"
+  },
+  "winery": {
+   "n": "Winery",
+   "cost": 750,
+   "tip": "+60 revenue per season at level 1"
+  },
+  "fishing_jetties": {
+   "n": "Fishing Jetties",
+   "cost": 600,
+   "tip": "+50 revenue per season at level 1"
+  },
+  "salt_mine": {
+   "n": "Salt Mine",
+   "cost": 650,
+   "tip": "+60 revenue per season at level 1"
+  },
+  "spice_trader": {
+   "n": "Spice Trader",
+   "cost": 750,
+   "tip": "+65 revenue per season at level 1"
+  },
+  "horse_stables": {
+   "n": "Horse Stables",
+   "cost": 750,
+   "tip": "+60 revenue per season at level 1"
+  },
+  "blacksmith": {
+   "n": "Blacksmith",
+   "cost": 750,
+   "tip": "Units recruited here (Barracks required) start with +1 chevron per level"
+  },
+  "slavers_market": {
+   "n": "Slavers' Market",
+   "cost": 500,
+   "tip": "+40 revenue per season at level 1"
+  },
+  "pipeweed_fields": {
+   "n": "Pipe Weed Fields",
+   "cost": 750,
+   "tip": "+65 revenue per season at level 1"
+  }
+ },
+ "trade": {
+  "gold_mine": {
+   "n": "Gold Mine",
+   "l": [
+    [
+     750,
+     50
+    ],
+    [
+     1250,
+     100
+    ],
+    [
+     2000,
+     175
+    ],
+    [
+     3000,
+     275
+    ],
+    [
+     4500,
+     400
+    ]
+   ]
+  },
+  "copper_mine": {
+   "n": "Copper Mine",
+   "l": [
+    [
+     650,
+     50
+    ],
+    [
+     1100,
+     100
+    ],
+    [
+     1750,
+     150
+    ],
+    [
+     2750,
+     250
+    ],
+    [
+     4000,
+     350
+    ]
+   ]
+  },
+  "silver_mine": {
+   "n": "Silver Mine",
+   "l": [
+    [
+     750,
+     60
+    ],
+    [
+     1250,
+     125
+    ],
+    [
+     2000,
+     200
+    ],
+    [
+     3000,
+     300
+    ],
+    [
+     4500,
+     425
+    ]
+   ]
+  },
+  "mithril_mine": {
+   "n": "Mithril Mine",
+   "l": [
+    [
+     1000,
+     75
+    ],
+    [
+     1750,
+     150
+    ],
+    [
+     2750,
+     250
+    ],
+    [
+     4000,
+     400
+    ],
+    [
+     6000,
+     600
+    ]
+   ]
+  },
+  "gem_mine": {
+   "n": "Gem Mine",
+   "l": [
+    [
+     850,
+     75
+    ],
+    [
+     1400,
+     150
+    ],
+    [
+     2250,
+     250
+    ],
+    [
+     3500,
+     375
+    ],
+    [
+     5000,
+     500
+    ]
+   ]
+  },
+  "iron_mine": {
+   "n": "Iron Mine",
+   "l": [
+    [
+     650,
+     50
+    ],
+    [
+     1100,
+     100
+    ],
+    [
+     1750,
+     175
+    ],
+    [
+     2750,
+     275
+    ],
+    [
+     4000,
+     375
+    ]
+   ]
+  },
+  "exotic_animal_pen": {
+   "n": "Exotic Animal Pen",
+   "l": [
+    [
+     850,
+     60
+    ],
+    [
+     1400,
+     125
+    ],
+    [
+     2250,
+     200
+    ],
+    [
+     3500,
+     325
+    ],
+    [
+     5000,
+     450
+    ]
+   ]
+  },
+  "grain_farm": {
+   "n": "Grain Farm",
+   "l": [
+    [
+     500,
+     50
+    ],
+    [
+     900,
+     100
+    ],
+    [
+     1500,
+     150
+    ],
+    [
+     2250,
+     225
+    ],
+    [
+     3500,
+     325
+    ]
+   ]
+  },
+  "goat_pen": {
+   "n": "Goat Pen",
+   "l": [
+    [
+     500,
+     50
+    ],
+    [
+     900,
+     100
+    ],
+    [
+     1500,
+     150
+    ],
+    [
+     2250,
+     225
+    ],
+    [
+     3500,
+     325
+    ]
+   ]
+  },
+  "sheep_pen": {
+   "n": "Sheep Pen",
+   "l": [
+    [
+     500,
+     50
+    ],
+    [
+     900,
+     100
+    ],
+    [
+     1500,
+     150
+    ],
+    [
+     2250,
+     225
+    ],
+    [
+     3500,
+     325
+    ]
+   ]
+  },
+  "healing_herb_garden": {
+   "n": "Healing Herb Garden",
+   "l": [
+    [
+     600,
+     60
+    ],
+    [
+     1000,
+     125
+    ],
+    [
+     1750,
+     200
+    ],
+    [
+     2750,
+     300
+    ],
+    [
+     4000,
+     400
+    ]
+   ]
+  },
+  "timber_yard": {
+   "n": "Timber Yard",
+   "l": [
+    [
+     500,
+     40
+    ],
+    [
+     850,
+     75
+    ],
+    [
+     1400,
+     125
+    ],
+    [
+     2200,
+     175
+    ],
+    [
+     3250,
+     275
+    ]
+   ]
+  },
+  "fur_trappers_camp": {
+   "n": "Fur Trapper's Camp",
+   "l": [
+    [
+     600,
+     50
+    ],
+    [
+     1000,
+     100
+    ],
+    [
+     1650,
+     150
+    ],
+    [
+     2500,
+     225
+    ],
+    [
+     3750,
+     325
+    ]
+   ]
+  },
+  "winery": {
+   "n": "Winery",
+   "l": [
+    [
+     750,
+     60
+    ],
+    [
+     1250,
+     125
+    ],
+    [
+     2000,
+     200
+    ],
+    [
+     3000,
+     300
+    ],
+    [
+     4500,
+     400
+    ]
+   ]
+  },
+  "fishing_jetties": {
+   "n": "Fishing Jetties",
+   "l": [
+    [
+     600,
+     50
+    ],
+    [
+     1000,
+     100
+    ],
+    [
+     1650,
+     150
+    ],
+    [
+     2500,
+     225
+    ],
+    [
+     3750,
+     325
+    ]
+   ]
+  },
+  "salt_mine": {
+   "n": "Salt Mine",
+   "l": [
+    [
+     650,
+     60
+    ],
+    [
+     1100,
+     125
+    ],
+    [
+     1750,
+     200
+    ],
+    [
+     2750,
+     275
+    ],
+    [
+     4000,
+     375
+    ]
+   ]
+  },
+  "spice_trader": {
+   "n": "Spice Trader",
+   "l": [
+    [
+     750,
+     65
+    ],
+    [
+     1250,
+     125
+    ],
+    [
+     2000,
+     200
+    ],
+    [
+     3000,
+     300
+    ],
+    [
+     4500,
+     425
+    ]
+   ]
+  },
+  "stone_quarry": {
+   "n": "Stone Quarry",
+   "l": [
+    [
+     500,
+     40
+    ],
+    [
+     850,
+     75
+    ],
+    [
+     1400,
+     125
+    ],
+    [
+     2200,
+     175
+    ],
+    [
+     3250,
+     250
+    ]
+   ]
+  },
+  "horse_stables": {
+   "n": "Horse Stables",
+   "l": [
+    [
+     750,
+     60
+    ],
+    [
+     1250,
+     125
+    ],
+    [
+     2000,
+     200
+    ],
+    [
+     3000,
+     275
+    ],
+    [
+     4500,
+     375
+    ]
+   ]
+  },
+  "blacksmith": {
+   "n": "Blacksmith",
+   "note": "Units recruited here (Barracks required) start with +1 chevron per level",
+   "l": [
+    [
+     750,
+     0
+    ],
+    [
+     1250,
+     0
+    ],
+    [
+     2000,
+     0
+    ],
+    [
+     3000,
+     0
+    ],
+    [
+     4500,
+     0
+    ]
+   ]
+  },
+  "slavers_market": {
+   "n": "Slavers' Market",
+   "l": [
+    [
+     500,
+     40
+    ],
+    [
+     850,
+     75
+    ],
+    [
+     1400,
+     125
+    ],
+    [
+     2200,
+     200
+    ],
+    [
+     3250,
+     300
+    ]
+   ]
+  },
+  "pipeweed_fields": {
+   "n": "Pipe Weed Fields",
+   "l": [
+    [
+     750,
+     65
+    ],
+    [
+     1250,
+     125
+    ],
+    [
+     2000,
+     200
+    ],
+    [
+     3000,
+     300
+    ],
+    [
+     4500,
+     425
+    ]
+   ]
+  }
+ },
+ "aliases": {
+  "slavemarket": "slavers_market",
+  "vineyards": "winery",
+  "horse_farm": "horse_stables",
+  "livestock_farm": "goat_pen",
+  "wool": "sheep_pen",
+  "healing_herbs": "healing_herb_garden",
+  "timber": "timber_yard",
+  "fishery": "fishing_jetties",
+  "salt_works": "salt_mine",
+  "spice_market": "spice_trader",
+  "pipeweed": "pipeweed_fields",
+  "exotic_goods": "exotic_animal_pen"
+ },
+ "settlementUpgrade": {
+  "1": {
+   "cost": 2000,
+   "n": "unfortified city",
+   "revenue": 500
+  },
+  "2": {
+   "cost": 4000,
+   "n": "fortified city (small)",
+   "revenue": 850
+  },
+  "3": {
+   "cost": 7000,
+   "n": "fortified city (large)",
+   "revenue": 1300
+  },
+  "4": {
+   "cost": 11000,
+   "n": "grand city",
+   "revenue": 1900
+  }
+ },
+ "settlementRevenue": {
+  "0": 250,
+  "1": 500,
+  "2": 850,
+  "3": 1300,
+  "4": 1900
+ },
+ "garrison": {
+  "0": 50,
+  "1": 200,
+  "2": 600,
+  "3": 1200,
+  "4": 2000
+ },
+ "barracksUpgradeCost": {
+  "2": 2000,
+  "3": 3500,
+  "4": 5500
+ },
+ "barracksUpkeep": {
+  "1": 50,
+  "2": 100,
+  "3": 175,
+  "4": 275
+ }
+}
