@@ -113,7 +113,15 @@ input.num { width: 84px; } input.num.sm { width: 48px; }
 .toasts { position: fixed; bottom: 16px; left: 16px; display: flex; flex-direction: column; gap: 6px; z-index: 60; }
 .toast { background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 8px 12px; max-width: 420px; }
 .toast.err { border-color: #7a3328; color: #f3b3a5; }
-.splash { display: grid; place-items: center; align-content: center; gap: 12px; height: 100vh; text-align: center; }
+.splash { display: grid; place-items: center; align-content: center; gap: 12px; height: 100vh; text-align: center; position: relative; overflow: hidden; isolation: isolate; }
+/* The Middle-earth map behind the start screen, slowly drifting, under a dark vignette so the title stands out. */
+.splash::before { content: ""; position: absolute; inset: -4%; z-index: -2; background: url("/splash/middle-earth.webp") center / cover no-repeat; animation: drift 40s ease-in-out infinite alternate; }
+.splash::after { content: ""; position: absolute; inset: 0; z-index: -1;
+  background: radial-gradient(ellipse 60% 45% at 50% 48%, rgba(8,6,3,.86) 0%, rgba(8,6,3,.7) 45%, rgba(8,6,3,.35) 75%, rgba(8,6,3,.6) 100%),
+              linear-gradient(180deg, rgba(8,6,3,.55) 0%, transparent 30%, transparent 70%, rgba(8,6,3,.7) 100%); }
+.splash p { color: #e9dcc0; text-shadow: 0 1px 3px #000; }
+@keyframes drift { from { transform: scale(1) translate(0, 0); } to { transform: scale(1.06) translate(-1.5%, -1%); } }
+@media (prefers-reduced-motion: reduce) { .splash::before { animation: none; } }
 
 @media (max-width: 800px) {
   .body { flex-direction: column; }
