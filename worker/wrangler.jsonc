@@ -17,7 +17,7 @@
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Campaign"] }],
   "d1_databases": [
     // Create with `npx wrangler d1 create tdd` and paste the id here.
-    { "binding": "DB", "database_name": "tdd", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "migrations" }
+    { "binding": "DB", "database_name": "tdd", "database_id": "d0dfc403-15e4-416b-a5f0-df8a9e610392", "migrations_dir": "migrations" }
   ],
   // Optional: season snapshots in R2 instead of D1. Create the bucket (`npx wrangler r2 bucket create tdd-snapshots`)
   // and uncomment. Without it everything still works; snapshots then live in D1.
