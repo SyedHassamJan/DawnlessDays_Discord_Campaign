@@ -88,6 +88,29 @@ const pw = await (await fetch(`${base}/api/admin/passwords`, { headers: { Cookie
 check(Array.isArray(pw.passwords) && pw.passwords.some((r) => r.faction === "Gondor" && r.last_login) && !JSON.stringify(pw).includes("pbkdf2"), "password list shows realms and last login, never hashes");
 check((await fetch(`${base}/api/admin/passwords`, { headers: { Cookie: gondorCookie } })).status === 403, "players cannot read the password list");
 
+/* ---- Zeal ---- */
+check((await gm.send({ type: "gm.setZeal", rules: { perSeason: 2 }, zealOf: { Gondor: 10 } })).t === "ack", "GM sets Zeal rules and Gondor's Zeal");
+const host = gondor.state.armies.find((a) => a.faction === "Gondor" && !a.fort);
+check((await gondor.send({ type: "zeal", act: "entrench", army: host.id })).t === "ack", "Gondor spends Zeal to entrench");
+await sleep(300);
+check(watcher.state.armies.find((a) => a.id === host.id).fort === true && gondor.state.factions.find((f) => f.id === "Gondor").zeal === 7, "everyone sees the fort; Gondor's Zeal drops by 3");
+check((await watcher.send({ type: "zeal", act: "crusade" })).t === "error", "spectators cannot spend Zeal");
+
+/* ---- timeline ---- */
+await gm.send({ type: "gm.resolveOrders" });
+check((await gm.send({ type: "gm.approveTurn" })).t === "ack", "GM approves the season (snapshot for the timeline)");
+await sleep(1500);
+const tl = await (await fetch(`${base}/api/timeline`)).json();
+const last = tl.seasons?.at(-1);
+check(!!last && last.turn === gm.state.turn - 1, `timeline lists the finished season (${last?.label})`);
+const frame = await fetch(`${base}/api/timeline/${last?.id}`);
+const fs = await frame.json();
+check(frame.ok && fs.turn === last.turn && fs.armies.every((a) => a.order === null), "anyone can load it; march orders are stripped");
+check((await fetch(`${base}/api/timeline/999999`)).status === 404, "unknown season → 404");
+const restore = await fetch(`${base}/api/admin/restore`, { method: "POST", headers: { "Content-Type": "application/json", Origin: base, Cookie: gmCookie }, body: JSON.stringify({ id: last?.id }) });
+check(restore.ok, `GM restores that season snapshot (${restore.status})`);
+check((await fetch(`${base}/timeline/legacy.json`)).ok, "legacy seasons (turns 1–10) are served");
+
 for (const x of [gm, gondor, watcher]) x.ws.close();
 console.log(failures ? `\n${failures} check(s) failed` : "\nall workshop checks passed");
 process.exit(failures ? 1 : 0);

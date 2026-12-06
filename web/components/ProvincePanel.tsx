@@ -130,7 +130,7 @@ function Works({ state, pid, can, gm, act }: { state: GameState; pid: string; ca
         const queued = p.queue.some((j) => j.key === k);
         return (
           <div className="work" key={k}>
-            <span><b>{(BLD[k] || TRADE[k])?.n || k}</b>{k === "barracks" ? ` · Level ${bl} (tiers 1–${bl})` : lvl ? ` · Level ${lvl}${tradeRevenue(p, k) ? ` · +${tradeRevenue(p, k)}` : ""}` : ""}</span>
+            <span><b>{(BLD[k] || TRADE[k])?.n || k}</b>{k === "barracks" ? ` · Level ${bl} (tiers 1–${bl})` : lvl ? ` · Level ${lvl}${tradeRevenue(p, k) ? ` · +${tradeRevenue(p, k)}` : ""}${TRADE[k].l[lvl - 1][2] ? ` · −${TRADE[k].l[lvl - 1][2]} upkeep` : ""}` : ""}</span>
             {mine && !queued && k === "barracks" && bl < 4 && (
               <button className="btn xs" onClick={() => act({ type: "upgradeBarracks", province: pid })}>Upgrade · {fmt(BARRACKS_UPGRADE_COST[bl + 1])}</button>
             )}

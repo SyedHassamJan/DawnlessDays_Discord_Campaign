@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { fac, incomeOf, loadContent, playerFactions, reachableFrom, upkeepOf, type Action } from "@tdd/rules";
+import { fac, incomeOf, loadContent, playerFactions, reachableFrom, upkeepOf, type Action, type GameState } from "@tdd/rules";
 import { useCampaign } from "@/lib/useCampaign";
 import MapView, { type MapMode } from "./MapView";
 import ProvincePanel from "./ProvincePanel";
@@ -8,6 +8,8 @@ import GmPanel from "./GmPanel";
 import LoginDialog from "./LoginDialog";
 import LogPanel from "./LogPanel";
 import Workshop from "./Workshop";
+import Timeline from "./Timeline";
+import ZealDialog from "./ZealDialog";
 import { Confirm, emblem, fmt, Toasts, useToasts } from "./ui";
 
 export default function Game() {
@@ -23,6 +25,11 @@ export default function Game() {
   const [login, setLogin] = useState(false);
   const [confirmEnd, setConfirmEnd] = useState(false);
   const [workshop, setWorkshop] = useState(false);
+  const [zeal, setZeal] = useState(false);
+  const [timeline, setTimeline] = useState(false);
+  const [history, setHistory] = useState<{ s: GameState; label: string } | null>(null);
+  const showFrame = useCallback((s: GameState | null, label?: string) => setHistory(s ? { s, label: label || "" } : null), []);
+  const closeTimeline = useCallback(() => { setTimeline(false); setHistory(null); }, []);
 
   useEffect(() => {
     const q = new URLSearchParams(location.search);
@@ -37,12 +44,13 @@ export default function Game() {
 
   const orderingArmy = state && ordering ? state.armies.find((a) => a.id === ordering) : undefined;
   const reach = useMemo(() => {
-    if (!state || !orderingArmy) return null;
+    if (!state || !orderingArmy || history) return null;
     const r = reachableFrom(state, orderingArmy.at, state.allowance, orderingArmy.faction);
     return new Set(Object.keys(r.dist).filter((id) => id !== orderingArmy.at));
-  }, [state, orderingArmy]);
+  }, [state, orderingArmy, history]);
 
   const onPick = useCallback((id: string | null) => {
+    if (history) { setSelected(id); if (id) setPanel("province"); return; }
     if (orderingArmy && id && reach?.has(id)) {
       act({ type: "setOrder", army: orderingArmy.id, to: id }, `${orderingArmy.name} will march to ${id}`);
       setOrdering(null);
@@ -56,7 +64,7 @@ export default function Game() {
     setOrdering(null);
     setSelected(id);
     if (id) setPanel("province");
-  }, [orderingArmy, reach, you.role, act]);
+  }, [orderingArmy, reach, you.role, act, history]);
 
   if (!state) {
     return (
@@ -91,7 +99,7 @@ export default function Game() {
             {emblem(me.id)} <b style={{ color: me.color }}>{me.name}</b>
             <span title="Treasury">◈ {fmt(me.treasury)}</span>
             <span title="Income − upkeep per season" className={income - upkeep < 0 ? "neg" : "pos"}>{income - upkeep >= 0 ? "+" : ""}{fmt(income - upkeep)}</span>
-            <span title="Zeal">✦ {me.zeal}</span>
+            <button className="btn sm zeal-btn" title="Spend Zeal" onClick={() => setZeal(true)}>✦ {me.zeal}</button>
             {state.phase === "orders" && !iAmReady && <button className="btn primary" onClick={() => setConfirmEnd(true)}>End turn</button>}
             {state.phase === "orders" && iAmReady && <span className="badge">Orders sent — waiting for {players.length - ready.length} realm{players.length - ready.length === 1 ? "" : "s"}</span>}
             {state.phase === "review" && <span className="badge">Awaiting GM review</span>}
@@ -103,6 +111,7 @@ export default function Game() {
             <button key={m} className={`btn sm ${mode === m ? "on" : ""}`} onClick={() => setMode(m)}>{m}</button>
           ))}
         </div>
+        <button className={`btn sm ${timeline ? "on" : ""}`} onClick={() => (timeline ? closeTimeline() : setTimeline(true))}>⏱ Timeline</button>
         {you.role === "gm" && <button className="btn sm" onClick={() => setWorkshop(true)}>⚒ Workshop</button>}
         <span className={`dot ${c.status}`} title={`${c.status} · online: ${c.online.map((o) => o.name).join(", ")}`} />
         {you.role === "spectator" ? (
@@ -115,7 +124,9 @@ export default function Game() {
       </header>
 
       <main className="body">
-        <MapView state={state} mode={mode} selected={selected} reach={reach} onPick={onPick} />
+        <MapView state={history?.s || state} mode={mode} selected={selected} reach={reach} onPick={onPick} />
+        {history && <div className="banner history">Viewing the past: <b>{history.label}</b> <button className="btn sm" onClick={closeTimeline}>Back to live</button></div>}
+        {timeline && <Timeline live={state} onShow={showFrame} onClose={closeTimeline} />}
         {orderingArmy && (
           <div className="banner">
             {you.role === "gm" && orderingArmy.faction !== (me?.id ?? "") ? "GM move: click any province for " : "Choose where "}
@@ -131,7 +142,7 @@ export default function Game() {
           </nav>
           <div className="pane">
             {panel === "province" && (selected
-              ? <ProvincePanel state={state} you={you} id={selected} act={act} onOrder={setOrdering} />
+              ? <ProvincePanel state={history?.s || state} you={history ? { role: "spectator" } : you} id={selected} act={act} onOrder={setOrdering} />
               : <p className="dim">Click a province on the map.</p>)}
             {panel === "log" && <LogPanel log={c.log} more={c.loadOlderLog} />}
             {panel === "gm" && you.role === "gm" && <GmPanel c={c} act={act} toast={toasts.push} />}
@@ -150,6 +161,7 @@ export default function Game() {
           onConfirm={async () => { setConfirmEnd(false); setOrdering(null); await act({ type: "endTurn" }, "Turn ended — orders sent."); }}
         />
       )}
+      {zeal && me && <ZealDialog state={state} me={me.id} act={act} onClose={() => setZeal(false)} />}
       {workshop && you.role === "gm" && <Workshop c={c} act={act} toast={toasts.push} onClose={() => setWorkshop(false)} />}
       <Toasts items={toasts.items} />
     </div>

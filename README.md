@@ -31,14 +31,32 @@ orders ──(all realms End turn │ GM "Resolve orders now" │ deadline passe
 - **Review:** players are locked. The GM records battles (losses come off the cheapest regiments first, and the losers retreat), occupies, besieges, completes or declines construction, then approves the season.
 - **Approve season:** occupations annex, siege clocks tick, income, upkeep (20 %), Zeal, truces, and the clock advances. A gzip snapshot of the finished season goes to D1.
 
+## Zeal (players)
+
+The **✦** button in a player's top bar opens their Zeal: what they hold, what they gain next season, and the actions they may take while orders are open. Default costs follow the legacy rules; the GM can change them.
+
+| Cost | Action |
+| :-: | :-- |
+| 1 ✦ | **Declare war** (at once). Breaking a truce or betraying an ally costs 3 ✦ more (infamy). |
+| 2 ✦ | **Raid**: a host in or next to an enemy province takes its revenue this season. |
+| 2 ✦ | **Sabotage a siege** of your own city: +1 season, once per season. |
+| 3 ✦ + 1,500 | **Bribe the gates** of a city you besiege: occupied now, yours at season's end. |
+| 3 ✦ + 1,500 | **Entrench**: the host raises a fort (abandoning it is free). |
+| 10 ✦ | **Crusade** (while at war): a holy host at the capital; no upkeep, free regiments of the realm's own roster, disbands when its wars end. |
+
+## Turn-map timeline
+
+**⏱ Timeline** (everyone) steps or plays through every finished season: turns 1–10 of the old campaign (borders, sieges and hosts, from `data/turnlog-archive.json` via `scripts/build-timeline.mjs` → `web/public/timeline/legacy.json`), then each season approved on this site (the D1 season snapshots, `/api/timeline`, with march orders removed). The last stop is the live map.
+
 ## GM Workshop
 
 The **⚒ Workshop** button (GM only, top bar) opens a full-screen section:
 
 - **Realms:** create a realm with its name, map colour, treasury, uploaded emblem and roster (its own, or another realm's). Mark it **Human** (players log in; it appears under “Choose your realm” once it has a password) or **AI** (rebels, raiders, event armies: hidden from the login list and never waited for). Edit or delete realms.
 - **Rosters & units:** every roster and its units. Add units (name, tier, type, men, cost, upkeep, mounted/missile, picture, other rosters that may recruit it), edit built-in ones (with Reset to the original), and remove unused ones.
-- **Buildings:** add buildings with up to 5 levels, each with a cost and revenue per season, and edit the built-in ones. Make them available in a province from its GM tools.
+- **Buildings:** add buildings with up to 5 levels, each with a cost, revenue per season and upkeep per season, and edit the built-in ones. Make them available in a province from its GM tools.
 - **Economy:** the global upkeep slider (default: realms pay 20 %; “Normal” = 100 %) with a per-realm preview, plus settlement upgrade costs and revenue and Barracks costs and upkeep.
+- **Zeal:** turn player Zeal actions on or off; set the Zeal every realm gains each season, the extra per Church, the bank limit, the infamy penalty, the cost of each action, and a per-realm bonus or penalty. Zeal is added automatically when you approve a season.
 - **Players & passwords:** who is online right now, who has ended their turn, password status and last login per realm. Generate passwords one at a time or for every realm without one (shown once, to copy), set your own, remove, and change the GM password.
 
 These changes are stored in the campaign state (`content`), so they sync live, save with snapshots and exports, and can be undone. Pictures are shrunk in the browser, checked by their bytes on the server (PNG, JPEG or WebP only, 512 KB at most) and kept in D1, served at `/media/<id>`.
@@ -109,7 +127,7 @@ GM_PASSWORD=... GONDOR_PASSWORD=... node scripts/workshop-e2e.mjs http://127.0.0
 4. **Session secret:** `npx wrangler secret put SESSION_SECRET` (64 random hex characters).
 5. **Discord login (optional):** create an application at https://discord.com/developers/applications and add the redirect `https://<your-worker-host>/auth/discord/callback`. Put the client id in `DISCORD_CLIENT_ID` in `wrangler.jsonc`, then run `npx wrangler secret put DISCORD_CLIENT_SECRET`. Put your own Discord user id in `GM_DISCORD_IDS`.
 6. `npm run deploy` from the repo root.
-7. Set the GM password with `hash-password.mjs` and `npx wrangler d1 execute tdd --remote --command "..."`, then run `GM_PASSWORD=... node scripts/seed.mjs https://<your-worker-host>`.
+7. Set the GM password: double-click **`change-gm-password.bat`** (or `node scripts/change-gm-password.mjs`), or use `hash-password.mjs` and `npx wrangler d1 execute tdd --remote --command "..."`, then run `GM_PASSWORD=... node scripts/seed.mjs https://<your-worker-host>`.
 8. Apply new migrations after updates with `npm run db:migrate:remote` (from `worker/`) before `npm run deploy`.
 9. Realm passwords: ⚒ Workshop → Players & passwords, or `node scripts/generate-realm-passwords.mjs <site> <passwords.txt> <hashes.sql>` then `npx wrangler d1 execute tdd --remote --file <hashes.sql>`. Keep the passwords file out of git.
 10. Players log in with Discord once. The GM then assigns each one a realm in **GM → Players**, or gives them a realm password.
@@ -124,9 +142,7 @@ Without R2, season snapshots (gzip, about 20 KB each) are stored in D1, which is
 
 ## Not done yet
 
-- Zeal actions for players (declare war, raid, entrench, crusade): the GM applies them for now.
 - Codex browser, the army planner (`RQ1` codes) and the Attila `.army_setup` export.
-- The turn-map timeline, which could be built from the D1 season snapshots plus `data/turnlog-archive.json`.
 - Emblems for Balcoth, Beorings, Eotheod and GreenWood: upload them in ⚒ Workshop → Realms.
 - Uploaded pictures that are no longer used are not cleaned up automatically (they are small).
 - Settlement-tier map icons, province search, and touch pinch-zoom.

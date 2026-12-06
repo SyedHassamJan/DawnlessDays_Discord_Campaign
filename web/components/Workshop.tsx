@@ -2,8 +2,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   BARRACKS_UPGRADE_COST, BARRACKS_UPKEEP, BLD, CODEX, RATES, SETTLEMENT_REVENUE, SETTLEMENT_UPGRADE, TIER_NAMES, TRADE, UNIT_CLASSES,
-  armyUpkeepFull, barracksUpkeep, baseBuilding, isBaseBuilding, isBaseUnit, playerFactions, rosterNames,
-  type Action, type BuildingDef, type Faction, type GameState, type Unit,
+  ZEAL_DEFAULTS, armyUpkeepFull, barracksUpkeep, baseBuilding, buildingUpkeep, isBaseBuilding, isBaseUnit, playerFactions, rosterNames, zealCap, zealGain,
+  type Action, type BuildingDef, type BuildingLevel, type Faction, type GameState, type Unit, type ZealAct, type ZealRules,
 } from "@tdd/rules";
 import type { Campaign } from "@/lib/useCampaign";
 import { makePassword, uploadImage } from "@/lib/media";
@@ -13,7 +13,7 @@ type Act = (a: Action, ok?: string) => Promise<boolean>;
 type Toast = (t: string, k?: "ok" | "err") => void;
 interface Props { c: Campaign; act: Act; toast: Toast; onClose: () => void }
 
-const TABS = { realms: "Realms", rosters: "Rosters & units", buildings: "Buildings", economy: "Economy", players: "Players & passwords" } as const;
+const TABS = { realms: "Realms", rosters: "Rosters & units", buildings: "Buildings", economy: "Economy", zeal: "Zeal", players: "Players & passwords" } as const;
 type Tab = keyof typeof TABS;
 
 /** The GM's workshop: realms, rosters, buildings, economy and players, in one full-screen section. */
@@ -41,6 +41,7 @@ export default function Workshop({ c, act, toast, onClose }: Props) {
         {tab === "rosters" && <RostersTab s={s} act={act} toast={toast} />}
         {tab === "buildings" && <BuildingsTab s={s} act={act} />}
         {tab === "economy" && <EconomyTab s={s} act={act} />}
+        {tab === "zeal" && <ZealTab s={s} act={act} />}
         {tab === "players" && <PlayersTab c={c} s={s} toast={toast} />}
       </div>
     </div>
@@ -335,7 +336,7 @@ function defOf(key: string, s: GameState): BuildingDef {
   const custom = s.content?.buildings?.[key];
   if (custom) return structuredClone(custom);
   const t = TRADE[key];
-  return { n: BLD[key].n, tip: BLD[key].tip, levels: t ? t.l.map((l) => [l[0], l[1]] as [number, number]) : [[BLD[key].cost, 0]] };
+  return { n: BLD[key].n, tip: BLD[key].tip, levels: t ? t.l.map((l) => [...l] as BuildingLevel) : [[BLD[key].cost, 0]] };
 }
 
 function BuildingsTab({ s, act }: { s: GameState; act: Act }) {
@@ -350,7 +351,7 @@ function BuildingsTab({ s, act }: { s: GameState; act: Act }) {
       </div>
       <p className="hint">Revenue is earned every season by the province&apos;s owner. A building with several levels can be upgraded by its owner, paying each level&apos;s cost. To let a realm build one, open a province → GM tools → “Make building available”.</p>
       <table className="units ws-table">
-        <thead><tr><th>Building</th><th>Build cost</th><th>Revenue / upgrades</th><th>Built in</th><th>Notes</th><th /></tr></thead>
+        <thead><tr><th>Building</th><th>Build cost</th><th>Levels: upgrade cost · <span className="pos">+revenue</span> · <span className="neg">−upkeep</span></th><th>Built in</th><th>Notes</th><th /></tr></thead>
         <tbody>
           {keys.map((k) => {
             const d = defOf(k, s);
@@ -362,7 +363,7 @@ function BuildingsTab({ s, act }: { s: GameState; act: Act }) {
                 <td>{fmt(d.levels[0][0])}</td>
                 <td className="small">{k === "barracks"
                   ? "Recruits up to its level’s tier · costs under Economy"
-                  : d.levels.map((l, i) => <span key={i} className="lvl">L{i + 1}{i ? ` ${fmt(l[0])}` : ""}{l[1] ? <b className="pos"> +{fmt(l[1])}</b> : ""}</span>)}</td>
+                  : d.levels.map((l, i) => <span key={i} className="lvl">L{i + 1}{i ? ` ${fmt(l[0])}` : ""}{l[1] ? <b className="pos"> +{fmt(l[1])}</b> : ""}{l[2] ? <b className="neg"> −{fmt(l[2])}</b> : ""}</span>)}</td>
                 <td>{builtCount(k) || ""}</td>
                 <td className="dim small">{d.tip}</td>
                 <td className="nowrap">
@@ -382,7 +383,9 @@ function BuildingsTab({ s, act }: { s: GameState; act: Act }) {
 
 function BuildingForm({ k, initial, act, onClose }: { k?: string; initial?: BuildingDef; act: Act; onClose: () => void }) {
   const [b, setB] = useState<BuildingDef>(initial || { n: "", tip: "", levels: [[800, 60]] });
-  const setLevel = (i: number, j: 0 | 1, v: number) => setB((x) => ({ ...x, levels: x.levels.map((l, li) => (li === i ? (j ? [l[0], v] : [v, l[1]]) : l)) as [number, number][] }));
+  const setLevel = (i: number, j: 0 | 1 | 2, v: number) => setB((x) => ({
+    ...x, levels: x.levels.map((l, li) => { if (li !== i) return l; const n: [number, number, number] = [l[0], l[1], l[2] || 0]; n[j] = v; return n; }),
+  }));
   const orig = k ? baseBuilding(k) : undefined;
   const save = async () => {
     const ok = await act({ type: "gm.saveBuilding", ...(k ? { key: k } : {}), building: { n: b.n.trim(), tip: b.tip?.trim() || "", levels: b.levels } }, k ? "Building saved" : `${b.n} added`);
@@ -396,22 +399,23 @@ function BuildingForm({ k, initial, act, onClose }: { k?: string; initial?: Buil
       </div>
       <h4>Levels</h4>
       <table className="units">
-        <thead><tr><th>Level</th><th>Cost</th><th>Revenue per season</th><th /></tr></thead>
+        <thead><tr><th>Level</th><th>Cost</th><th>Revenue per season</th><th>Upkeep per season</th><th /></tr></thead>
         <tbody>
           {b.levels.map((l, i) => (
             <tr key={i}>
               <td>{i === 0 ? "1 · build" : `${i + 1} · upgrade`}</td>
               <td><input className="num" type="number" min={0} value={l[0]} onChange={(e) => setLevel(i, 0, Math.max(0, Math.round(+e.target.value || 0)))} /></td>
               <td><input className="num" type="number" min={0} value={l[1]} onChange={(e) => setLevel(i, 1, Math.max(0, Math.round(+e.target.value || 0)))} /></td>
+              <td><input className="num" type="number" min={0} value={l[2] || 0} onChange={(e) => setLevel(i, 2, Math.max(0, Math.round(+e.target.value || 0)))} /></td>
               <td>{i > 0 && i === b.levels.length - 1 && <button className="btn xs ghost" onClick={() => setB({ ...b, levels: b.levels.slice(0, -1) })}>✕</button>}</td>
             </tr>
           ))}
         </tbody>
       </table>
       {b.levels.length < 5 && (
-        <button className="btn sm" onClick={() => { const last = b.levels.at(-1)!; setB({ ...b, levels: [...b.levels, [Math.round(last[0] * 1.6), Math.round(last[1] * 1.8) || 50]] }); }}>+ Add level</button>
+        <button className="btn sm" onClick={() => { const last = b.levels.at(-1)!; setB({ ...b, levels: [...b.levels, [Math.round(last[0] * 1.6), Math.round(last[1] * 1.8) || 50, Math.round((last[2] || 0) * 1.5)]] }); }}>+ Add level</button>
       )}
-      <p className="hint">One level with no revenue = a plain building (e.g. Port, Road). Revenue counts for the owner every season; upgrades are paid by the owner and finished when you approve them.{orig ? " Use Reset in the list to go back to the original numbers." : ""}</p>
+      <p className="hint">One level with no revenue = a plain building (e.g. Port, Road). Revenue is paid to the owner every season; upkeep is charged every season (the global upkeep slider applies to it, like armies and Barracks). Upgrades are paid by the owner and finished when you approve them.{orig ? " Use Reset in the list to go back to the original numbers." : ""}</p>
       <div className="row end">
         <button className="btn ghost" onClick={onClose}>Cancel</button>
         <button className="btn primary" disabled={!b.n.trim()} onClick={save}>{k ? "Save building" : "Add building"}</button>
@@ -427,7 +431,7 @@ function EconomyTab({ s, act }: { s: GameState; act: Act }) {
   useEffect(() => setDisc(cur), [cur]);
   const owned = (fid: string) => s.provinces.filter((p) => p.playable && p.owner === fid && !p.occ);
   const nominal = (fid: string) =>
-    s.armies.filter((a) => a.faction === fid).reduce((t, a) => t + armyUpkeepFull(a), 0) + owned(fid).reduce((t, p) => t + barracksUpkeep(p), 0);
+    s.armies.filter((a) => a.faction === fid).reduce((t, a) => t + armyUpkeepFull(a), 0) + owned(fid).reduce((t, p) => t + barracksUpkeep(p) + buildingUpkeep(p), 0);
   const realms = s.factions.filter((f) => nominal(f.id) > 0).sort((a, b) => nominal(b.id) - nominal(a.id));
 
   const [tiers, setTiers] = useState(() => [0, 1, 2, 3, 4].map((t) => ({ cost: SETTLEMENT_UPGRADE[t]?.cost ?? 0, revenue: SETTLEMENT_REVENUE[t] ?? 0 })));
@@ -456,7 +460,7 @@ function EconomyTab({ s, act }: { s: GameState; act: Act }) {
           <input type="range" min={0} max={100} step={5} value={disc} onChange={(e) => setDisc(+e.target.value)} className="grow" />
           <span className="big">{disc}% off</span>
         </div>
-        <p>Realms pay <b>{100 - disc}%</b> of nominal army and Barracks upkeep{disc === cur ? " (current setting)" : <> — now <b>{100 - cur}%</b></>}.</p>
+        <p>Realms pay <b>{100 - disc}%</b> of nominal army, Barracks and building upkeep{disc === cur ? " (current setting)" : <> — now <b>{100 - cur}%</b></>}.</p>
         <div className="row wrap">
           <button className="btn sm" onClick={() => setDisc(0)}>Normal (pay 100%)</button>
           <button className="btn sm" onClick={() => setDisc(80)}>Campaign default (pay 20%)</button>
@@ -464,7 +468,7 @@ function EconomyTab({ s, act }: { s: GameState; act: Act }) {
           <button className="btn primary" disabled={disc === cur} onClick={() => confirm(`Realms will pay ${100 - disc}% upkeep from the next season. Everyone sees this in the chronicle.`) && act({ type: "gm.setEconomy", upkeepDiscount: disc }, "Upkeep changed")}>Apply to all realms</button>
         </div>
         <table className="units">
-          <thead><tr><th>Realm</th><th>Nominal</th><th>Pays now</th><th>Would pay</th><th>Change</th></tr></thead>
+          <thead><tr><th>Realm</th><th>Nominal (armies, Barracks, buildings)</th><th>Pays now</th><th>Would pay</th><th>Change</th></tr></thead>
           <tbody>
             {realms.map((f) => {
               const nom = nominal(f.id), now = Math.round(nom * (1 - cur / 100)), next = Math.round(nom * (1 - disc / 100));
@@ -508,6 +512,93 @@ function EconomyTab({ s, act }: { s: GameState; act: Act }) {
         </table>
         <label className="row small"><input type="checkbox" checked={applyRevenue} onChange={(e) => setApplyRevenue(e.target.checked)} /> Also update provinces still at the old standard revenue (values you set by hand stay)</label>
         <div className="row end"><button className="btn primary" onClick={saveTables}>Save settlement &amp; Barracks numbers</button></div>
+      </section>
+    </div>
+  );
+}
+
+/* ---------------- Zeal ---------------- */
+const ZEAL_LABELS: Record<ZealAct, string> = {
+  declareWar: "Declare war", raid: "Raid", sabotage: "Sabotage a siege", bribe: "Bribe the gates", entrench: "Entrench", crusade: "Crusade",
+};
+function ZealTab({ s, act }: { s: GameState; act: Act }) {
+  const content = s.content;
+  const fromRates = (): ZealRules => structuredClone(RATES.zeal);
+  const [z, setZ] = useState<ZealRules>(fromRates);
+  const [zealOf, setZealOf] = useState<Record<string, number>>({});
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { setZ(fromRates()); setZealOf({}); }, [content]);
+  const n = (v: string, min = 0, max = 99) => Math.max(min, Math.min(max, Math.round(+v || 0)));
+  const realms = [...s.factions].sort((a, b) => Number(a.npc) - Number(b.npc) || a.name.localeCompare(b.name));
+  const saveRules = () => act({
+    type: "gm.setZeal",
+    rules: { enabled: z.enabled, perSeason: z.perSeason, perChurch: z.perChurch, max: z.max, infamy: z.infamy, costs: z.costs, gold: z.gold },
+  }, "Zeal rules saved");
+  const saveRealms = () => act({ type: "gm.setZeal", perRealm: Object.fromEntries(s.factions.map((f) => [f.id, z.perRealm[f.id] || 0])), zealOf }, "Realm Zeal saved");
+  const changedRealms = Object.keys(zealOf).length > 0 || JSON.stringify(Object.entries(z.perRealm).filter(([, v]) => v)) !== JSON.stringify(Object.entries(RATES.zeal.perRealm).filter(([, v]) => v));
+
+  return (
+    <div className="ws-main full econ">
+      <section className="card">
+        <h3>How Zeal works</h3>
+        <p className="hint">Every season, when you approve it, each realm gains Zeal automatically: the amount per season, plus the amount per Church it owns, plus any bonus you give it below. A realm never banks more than the limit (each Synagogue it owns lowers that by 1). Players spend Zeal themselves from the <b>✦</b> button in the top bar while orders are open.</p>
+        <div className="form-grid">
+          <Field label="Players may spend Zeal">
+            <div className="seg">
+              <button className={z.enabled ? "on" : ""} onClick={() => setZ({ ...z, enabled: true })}>On</button>
+              <button className={!z.enabled ? "on" : ""} onClick={() => setZ({ ...z, enabled: false })}>Suspended</button>
+            </div>
+          </Field>
+          <Field label="Gained by every realm each season"><input type="number" min={0} max={20} value={z.perSeason} onChange={(e) => setZ({ ...z, perSeason: n(e.target.value, 0, 20) })} /></Field>
+          <Field label="Extra per Church"><input type="number" min={0} max={20} value={z.perChurch} onChange={(e) => setZ({ ...z, perChurch: n(e.target.value, 0, 20) })} /></Field>
+          <Field label="Most Zeal a realm can bank"><input type="number" min={0} max={99} value={z.max} onChange={(e) => setZ({ ...z, max: n(e.target.value) })} /></Field>
+          <Field label="Infamy (extra cost to break a truce or betray an ally)"><input type="number" min={0} max={99} value={z.infamy} onChange={(e) => setZ({ ...z, infamy: n(e.target.value) })} /></Field>
+        </div>
+        <table className="units">
+          <thead><tr><th>Action</th><th>Zeal cost</th><th>Castas</th><th className="dim">Default</th></tr></thead>
+          <tbody>
+            {(Object.keys(ZEAL_LABELS) as ZealAct[]).map((k) => (
+              <tr key={k}>
+                <td>{ZEAL_LABELS[k]}</td>
+                <td><input className="num sm" type="number" min={0} max={99} value={z.costs[k]} onChange={(e) => setZ({ ...z, costs: { ...z.costs, [k]: n(e.target.value) } })} /> ✦</td>
+                <td>{k === "entrench" || k === "bribe"
+                  ? <input className="num" type="number" min={0} value={z.gold[k]} onChange={(e) => setZ({ ...z, gold: { ...z.gold, [k]: n(e.target.value, 0, 1_000_000) } })} />
+                  : <span className="dim">—</span>}</td>
+                <td className="dim small">{ZEAL_DEFAULTS.costs[k]}✦{k === "entrench" || k === "bribe" ? ` + ${fmt(ZEAL_DEFAULTS.gold[k])}` : ""}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <div className="row end">
+          <button className="btn ghost" onClick={() => setZ({ ...structuredClone(ZEAL_DEFAULTS), perRealm: z.perRealm })}>Campaign defaults</button>
+          <button className="btn primary" onClick={saveRules}>Save Zeal rules</button>
+        </div>
+      </section>
+
+      <section className="card">
+        <h3>Zeal of each realm</h3>
+        <p className="hint">Set a realm&apos;s Zeal now, or give it a lasting bonus (or penalty) per season, e.g. +1 for a holy order, −1 for a realm in turmoil. “Next season” shows what it will gain automatically.</p>
+        <table className="units">
+          <thead><tr><th>Realm</th><th>Zeal now</th><th>Limit</th><th>Bonus per season</th><th>Next season</th></tr></thead>
+          <tbody>
+            {realms.map((f) => {
+              const bonus = z.perRealm[f.id] || 0;
+              const gain = zealGain(s, f.id) - (RATES.zeal.perRealm[f.id] || 0) + bonus;
+              return (
+                <tr key={f.id}>
+                  <td>{emblem(f.id, 16)} <i className="swatch" style={{ background: f.color }} />{f.name}{f.npc && <span className="pill ai">AI</span>}</td>
+                  <td><input className="num sm" type="number" min={0} max={zealCap(s, f.id)} value={zealOf[f.id] ?? f.zeal}
+                    onChange={(e) => setZealOf({ ...zealOf, [f.id]: n(e.target.value, 0, zealCap(s, f.id)) })} /> ✦</td>
+                  <td className="dim">{zealCap(s, f.id)}</td>
+                  <td><input className="num sm" type="number" min={-99} max={99} value={bonus}
+                    onChange={(e) => setZ({ ...z, perRealm: { ...z.perRealm, [f.id]: n(e.target.value, -99, 99) } })} /></td>
+                  <td className={gain > 0 ? "pos" : gain < 0 ? "neg" : "dim"}>{gain > 0 ? "+" : ""}{gain}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+        <div className="row end"><button className="btn primary" disabled={!changedRealms} onClick={saveRealms}>Save realm Zeal</button></div>
       </section>
     </div>
   );

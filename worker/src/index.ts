@@ -200,6 +200,23 @@ async function apiRoute(req: Request, env: Env, url: URL): Promise<Response> {
     return json({ discord: !!env.DISCORD_CLIENT_ID, factions: rows.results.map((r) => r.faction) });
   }
 
+  /* --- turn-map timeline: finished seasons are public, like the live map --- */
+  if (path === "/api/timeline" && req.method === "GET") {
+    const rows = await env.DB.prepare(`SELECT id, turn, label FROM snapshots ORDER BY turn, id`).all<{ id: number; turn: number; label: string }>();
+    // One frame per season: the latest snapshot of each turn (a re-approved season after an undo replaces the older one).
+    const byTurn = new Map<number, { id: number; turn: number; label: string }>();
+    for (const r of rows.results) byTurn.set(r.turn, r);
+    return json({ seasons: [...byTurn.values()] });
+  }
+  const frame = path.match(/^\/api\/timeline\/(\d{1,9})$/);
+  if (frame && req.method === "GET") {
+    const text = await readSnapshot(env, Number(frame[1]));
+    if (text instanceof Response) return text;
+    const state = JSON.parse(text) as { armies?: { order?: unknown }[] };
+    for (const a of state.armies || []) a.order = null; // march orders are never shown to other realms
+    return new Response(JSON.stringify(state), { headers: { "Content-Type": "application/json", "Cache-Control": "public, max-age=3600" } });
+  }
+
   /* --- GM only below --- */
   if (s?.role !== "gm") return json({ error: "GM only" }, 403);
 
@@ -259,17 +276,8 @@ async function apiRoute(req: Request, env: Env, url: URL): Promise<Response> {
   if (path === "/api/admin/restore" && req.method === "POST") {
     const { id } = await readJson<{ id?: unknown }>(req);
     if (!Number.isSafeInteger(id)) return json({ error: "Invalid snapshot id" }, 400);
-    const row = await env.DB.prepare(`SELECT data, r2_key FROM snapshots WHERE id = ?`).bind(id).first<{ data: ArrayBuffer | null; r2_key: string | null }>();
-    if (!row) return json({ error: "No such snapshot" }, 404);
-    let gz: ReadableStream | null = null;
-    if (row.r2_key) {
-      if (!env.SNAPSHOTS) return json({ error: "This snapshot is in R2, but no SNAPSHOTS bucket is bound" }, 500);
-      const obj = await env.SNAPSHOTS.get(row.r2_key);
-      if (!obj) return json({ error: "Snapshot file missing from R2" }, 404);
-      gz = obj.body;
-    } else if (row.data) gz = new Blob([row.data]).stream();
-    if (!gz) return json({ error: "Snapshot is empty" }, 404);
-    const text = await new Response(gz.pipeThrough(new DecompressionStream("gzip"))).text();
+    const text = await readSnapshot(env, id as number);
+    if (text instanceof Response) return text;
     return toCampaign(env, req, "/restore", s, { method: "POST", body: text, headers: { "Content-Type": "application/json" } });
   }
   return json({ error: "Not found" }, 404);
@@ -286,9 +294,25 @@ function imageType(b: Uint8Array): "image/png" | "image/jpeg" | "image/webp" | n
 async function mediaRoute(env: Env, path: string): Promise<Response> {
   const id = path.slice("/media/".length);
   if (!/^[a-f0-9]{32}$/.test(id)) return new Response("Not found", { status: 404 });
-  const row = await env.DB.prepare(`SELECT type, data FROM media WHERE id = ?`).bind(id).first<{ type: string; data: ArrayBuffer }>();
+  const row = await env.DB.prepare(`SELECT type, data FROM media WHERE id = ?`).bind(id).first<{ type: string; data: number[] | ArrayBuffer }>();
   if (!row) return new Response("Not found", { status: 404 });
   return new Response(new Uint8Array(row.data), {
     headers: { "Content-Type": row.type, "Cache-Control": "public, max-age=31536000, immutable", "Content-Disposition": "inline" },
   });
+}
+
+/** The state JSON of a season snapshot (from D1 or R2), or an error response. */
+async function readSnapshot(env: Env, id: number): Promise<string | Response> {
+  // D1 hands BLOBs back as an array of byte values: turn them into bytes before un-gzipping.
+  const row = await env.DB.prepare(`SELECT data, r2_key FROM snapshots WHERE id = ?`).bind(id).first<{ data: number[] | ArrayBuffer | null; r2_key: string | null }>();
+  if (!row) return json({ error: "No such snapshot" }, 404);
+  let gz: ReadableStream | null = null;
+  if (row.r2_key) {
+    if (!env.SNAPSHOTS) return json({ error: "This snapshot is in R2, but no SNAPSHOTS bucket is bound" }, 500);
+    const obj = await env.SNAPSHOTS.get(row.r2_key);
+    if (!obj) return json({ error: "Snapshot file missing from R2" }, 404);
+    gz = obj.body;
+  } else if (row.data) gz = new Blob([new Uint8Array(row.data)]).stream();
+  if (!gz) return json({ error: "Snapshot is empty" }, 404);
+  return new Response(gz.pipeThrough(new DecompressionStream("gzip"))).text();
 }

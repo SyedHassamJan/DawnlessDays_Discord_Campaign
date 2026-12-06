@@ -1,4 +1,4 @@
-import { BARRACKS_UPKEEP, CODEX, RATES, TRADE, UNITS, ZEAL_MAX } from "./data";
+import { BARRACKS_UPKEEP, CODEX, RATES, TRADE, UNITS } from "./data";
 import type { Army, Faction, GameState, Province, Unit } from "./types";
 
 export const pairKey = (a: string, b: string) => [a, b].sort().join("|");
@@ -23,6 +23,9 @@ export const tradeRevenue = (p: Province, key: string) => {
   const l = tradeLevel(p, key);
   return l ? TRADE[key].l[l - 1][1] : 0;
 };
+/** Nominal upkeep of the province's levelled buildings (GM-defined; the global discount applies). */
+export const buildingUpkeep = (p: Province) =>
+  Object.keys(TRADE).reduce((t, k) => { const l = tradeLevel(p, k); return t + (l ? TRADE[k].l[l - 1][2] || 0 : 0); }, 0);
 export const tradeIncome = (p: Province) => Object.keys(TRADE).reduce((t, k) => t + tradeRevenue(p, k), 0);
 /** Blacksmith: regiments mustered here start with chevrons = its level, but only where a Barracks lets the tile recruit. */
 export const forgeRank = (p?: Province) => (p && barracksLevel(p) && p.bld.includes("blacksmith") ? Math.min(9, tradeLevel(p, "blacksmith")) : 0);
@@ -31,7 +34,10 @@ export const holdout = (p: Province) =>
   Math.max(1, (p.tier >= 4 ? 5 : p.tier === 3 ? 4 : 3) + (p.bld.includes("port") ? 1 : 0) + (p.bld.includes("granary") ? 1 : 0) - (p.bld.includes("synagogue") ? 1 : 0));
 
 const owned = (s: GameState, fid: string) => s.provinces.filter((p) => p.playable && p.owner === fid && !p.occ);
-export const zealCap = (s: GameState, fid: string) => Math.max(0, ZEAL_MAX - owned(s, fid).filter((p) => p.bld.includes("synagogue")).length);
+export const zealCap = (s: GameState, fid: string) => Math.max(0, RATES.zeal.max - owned(s, fid).filter((p) => p.bld.includes("synagogue")).length);
+/** Zeal a realm gains at the end of the season (before the cap). */
+export const zealGain = (s: GameState, fid: string) =>
+  RATES.zeal.perSeason + RATES.zeal.perChurch * owned(s, fid).filter((p) => p.bld.includes("church")).length + (RATES.zeal.perRealm[fid] || 0);
 
 /* ---------- units ---------- */
 export const unitOf = (k: string): Unit | undefined => UNITS[k];
@@ -86,7 +92,8 @@ export function incomeOf(s: GameState, fid: string): { rows: IncomeRow[]; total:
 export function upkeepOf(s: GameState, fid: string) {
   const armies = s.armies.filter((a) => a.faction === fid).reduce((t, a) => t + armyUpkeep(a), 0);
   const barracks = owned(s, fid).reduce((t, p) => t + Math.round(barracksUpkeep(p) * upkeepPaid()), 0);
-  return { armies, barracks, total: armies + barracks };
+  const buildings = owned(s, fid).reduce((t, p) => t + Math.round(buildingUpkeep(p) * upkeepPaid()), 0);
+  return { armies, barracks, buildings, total: armies + barracks + buildings };
 }
 /** Informational host cap (not enforced, as in the legacy game). */
 export function hostCap(s: GameState, fid: string) {

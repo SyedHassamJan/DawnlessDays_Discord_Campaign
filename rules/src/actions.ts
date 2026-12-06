@@ -1,13 +1,13 @@
 import {
   ARMY_CAP, BARRACKS_UPGRADE_COST, BLD, GARRISON, SETTLEMENT_REVENUE, SETTLEMENT_UPGRADE, TRADE, UNITS,
-  isBaseBuilding, isBaseUnit, loadContent,
+  RATES, isBaseBuilding, isBaseUnit, loadContent,
 } from "./data";
 import {
-  army, barracksLevel, canServe, fac, forgeRank, holdout, pairKey, playerFactions, prov, syncMen, tradeLevel, unitsCost, zealCap,
+  army, atWar, barracksLevel, canServe, fac, forgeRank, holdout, isAllied, pairKey, playerFactions, prov, syncMen, tradeLevel, unitsCost, zealCap,
 } from "./economy";
 import { pathTo, reachableFrom } from "./movement";
 import { loseCapitalIfNeeded, resolveOrders, resolveSeason } from "./turn";
-import type { Actor, Army, BuildingDef, Content, Faction, GameState, LogLine, Province, Unit } from "./types";
+import type { Actor, Army, BuildingDef, Content, Faction, GameState, LogLine, Province, Unit, ZealAct, ZealRules } from "./types";
 import { validateAction } from "./validate";
 
 /* ---------------- action messages ---------------- */
@@ -26,6 +26,8 @@ export type PlayerAction =
   | { type: "upgradeTrade"; province: string; key: string }
   | { type: "upgradeSettlement"; province: string }
   | { type: "cancelJob"; province: string; job: number | "upg" }
+  | { type: "zeal"; act: ZealAct; target?: string; province?: string; army?: string }
+  | { type: "abandonFort"; army: string }
   | { type: "endTurn" };
 
 export type GmAction =
@@ -44,6 +46,8 @@ export type GmAction =
   | { type: "gm.saveUnit"; key?: string; unit: Omit<Unit, "key"> }
   | { type: "gm.removeUnit"; key: string }
   | { type: "gm.saveBuilding"; key?: string; building: BuildingDef }
+  | { type: "gm.setZeal"; rules?: Partial<Omit<ZealRules, "costs" | "gold" | "perRealm">> & { costs?: Partial<ZealRules["costs"]>; gold?: Partial<ZealRules["gold"]> };
+      perRealm?: Record<string, number>; zealOf?: Record<string, number> }
   | { type: "gm.removeBuilding"; key: string }
   | { type: "gm.resetContent"; kind: "unit" | "building"; key: string }
   | { type: "gm.setEconomy"; upkeepDiscount?: number; settlementCost?: Record<string, number>; settlementRevenue?: Record<string, number>;
@@ -190,7 +194,9 @@ function playerAction(s: GameState, actor: Actor, act: PlayerAction, L: Log) {
       const p = mustProv(s, a.at);
       if (!gm) {
         if (p.owner !== a.faction || p.occ) fail(`${a.name} must stand in its own realm's territory to be reinforced.`);
-        checkBarracks(p, act.units);
+        // A crusade host musters the realm's own faithful anywhere in its lands, free and without Barracks.
+        if (a.holy) { if (act.units.some((k) => !canServe(UNITS[k], a.faction))) fail("A holy host takes only units of your own roster."); }
+        else checkBarracks(p, act.units);
       }
       const cost = a.holy ? 0 : unitsCost(act.units);
       pay(f, cost);
@@ -313,6 +319,16 @@ function playerAction(s: GameState, actor: Actor, act: PlayerAction, L: Log) {
       refundJob(p, act.job);
       f.treasury += job!.cost;
       L(`${f.name} cancels construction at ${p.id} (${n(job!.cost)} refunded)`);
+      return;
+    }
+    case "zeal":
+      return zealAction(s, act, actFor, me, gm, L);
+    case "abandonFort": {
+      const a = mustArmy(s, act.army);
+      actFor(a.faction);
+      if (!a.fort) fail("That host has no fort.");
+      a.fort = false;
+      L(`${a.name} abandons its fort at ${a.at}`);
       return;
     }
     case "endTurn": {
@@ -486,7 +502,7 @@ function gmAction(s: GameState, act: GmAction, L: Log) {
       if (twin) fail(`There is already a building called ${twin[1].n} — edit that one instead.`);
       const key = act.key || freeKey(name!, (k) => !!BLD[k] || k === "barracks");
       const c = content(s);
-      (c.buildings ??= {})[key] = { n: name!, tip: (b.tip || "").trim(), levels: b.levels.map((l) => [l[0], l[1]] as [number, number]) };
+      (c.buildings ??= {})[key] = { n: name!, tip: (b.tip || "").trim(), levels: b.levels.map((l) => (l[2] ? [l[0], l[1], l[2]] : [l[0], l[1]]) as BuildingDef["levels"][number]) };
       loadContent(s.content);
       L(act.key ? `The GM revised the ${name} building` : `A new building can be raised: ${name}`);
       return;
@@ -513,6 +529,27 @@ function gmAction(s: GameState, act: GmAction, L: Log) {
       }
       loadContent(s.content);
       L(`The GM restored the original ${act.kind === "unit" ? UNITS[act.key]?.name : BLD[act.key]?.n}`);
+      return;
+    }
+    case "gm.setZeal": {
+      const z = (content(s).zeal ??= {});
+      if (act.rules) {
+        const { costs, gold, ...rest } = act.rules;
+        Object.assign(z, rest);
+        if (costs) z.costs = { ...(z.costs || {}), ...costs };
+        if (gold) z.gold = { ...(z.gold || {}), ...gold };
+      }
+      if (act.perRealm) {
+        for (const fid of Object.keys(act.perRealm)) mustFac(s, fid);
+        z.perRealm = { ...(z.perRealm || {}), ...act.perRealm };
+        for (const [k, v] of Object.entries(z.perRealm)) if (!v) delete z.perRealm[k];
+      }
+      loadContent(s.content);
+      for (const [fid, v] of Object.entries(act.zealOf || {})) {
+        const f = mustFac(s, fid);
+        f.zeal = Math.max(0, Math.min(zealCap(s, fid), v));
+      }
+      if (act.rules) L(`Zeal rules revised: +${RATES.zeal.perSeason}✦ a season, +${RATES.zeal.perChurch} per Church, bank of ${RATES.zeal.max}${RATES.zeal.enabled ? "" : " — Zeal actions suspended"}`, "turn");
       return;
     }
     case "gm.setEconomy": {
@@ -706,6 +743,97 @@ export function applyLoss(a: Army, men: number): string[] {
 }
 
 const content = (s: GameState): Content => (s.content ??= {});
+
+/* ---------------- Zeal (players) ---------------- */
+const ZEAL_NAMES: Record<ZealAct, string> = {
+  declareWar: "declare war", raid: "raid", sabotage: "sabotage a siege", bribe: "bribe the gates", entrench: "entrench", crusade: "call a crusade",
+};
+function zealAction(s: GameState, act: Extract<PlayerAction, { type: "zeal" }>, actFor: (fid: string) => Faction, me: string | null, gm: boolean, L: Log) {
+  const Z = RATES.zeal;
+  /** Realm-wide actions are the player's own; the GM has Diplomacy and the province tools for those. */
+  const own = () => actFor(me || fail("The GM does this with Diplomacy and the province tools."));
+  if (!Z.enabled && !gm) fail("The GM has suspended Zeal actions.");
+  const cost = Z.costs[act.act];
+  const spend = (f: Faction, what: string, gold = 0) => {
+    if ((f.zeal || 0) < cost) fail(`${f.name} has ${f.zeal || 0}✦ — ${ZEAL_NAMES[act.act]} needs ${cost}✦.`);
+    if (gold) pay(f, gold);
+    f.zeal -= cost;
+    L(`${f.name} spends ${cost}✦${gold ? ` and ${n(gold)} castas` : ""} — ${what}`, "battle");
+  };
+  const myHost = () => {
+    const a = mustArmy(s, act.army || fail("Choose a host."));
+    return { a, f: actFor(a.faction) };
+  };
+  switch (act.act) {
+    case "declareWar": {
+      const target = mustFac(s, act.target || fail("Choose a realm."));
+      const f = own();
+      if (target.id === f.id) fail("A realm cannot war on itself.");
+      if (atWar(s, f.id, target.id)) fail(`You are already at war with ${target.name}.`);
+      const k = pairKey(f.id, target.id);
+      const truce = s.truces[k] !== undefined, ally = isAllied(s, f.id, target.id);
+      spend(f, `${f.name} declares war on ${target.name}`);
+      if (truce || ally) {
+        f.zeal = Math.max(0, f.zeal - Z.infamy);
+        delete s.truces[k];
+        s.allies = s.allies.filter((x) => x !== k);
+        L(`INFAMY — ${f.name} ${ally ? "betrays its ally" : "breaks the truce with"} ${target.name} (−${Z.infamy}✦)`, "battle");
+      }
+      s.wars.push(k);
+      return;
+    }
+    case "raid": {
+      const { a, f } = myHost();
+      const p = mustProv(s, act.province || fail("Choose a province."));
+      if (!p.playable || !p.owner || p.owner === f.id) fail("Raid a province held by another realm.");
+      if (!atWar(s, f.id, p.owner)) fail(`You are not at war with ${p.owner}.`);
+      if (a.at !== p.id && !mustProv(s, a.at).adj.includes(p.id)) fail(`${a.name} must stand in or next to ${p.id}.`);
+      if (p.raid) fail(`${p.id} is already being raided.`);
+      spend(f, `${a.name} raids ${p.id} and carries off its revenue this season`);
+      p.raid = { by: f.id };
+      return;
+    }
+    case "sabotage": {
+      const p = mustProv(s, act.province || fail("Choose a province."));
+      const f = actFor(p.owner || fail("Unclaimed."));
+      const siege = p.siege || fail(`${p.id} is not under siege.`);
+      if (siege!.sab === s.turn) fail("That siege was already sabotaged this season.");
+      spend(f, `saboteurs set back the siege of ${p.id} by a season`);
+      siege!.turns++;
+      siege!.sab = s.turn;
+      return;
+    }
+    case "bribe": {
+      const p = mustProv(s, act.province || fail("Choose a province."));
+      const f = own();
+      if (p.siege?.by !== f.id) fail(`You are not besieging ${p.id}.`);
+      spend(f, `the gates of ${p.id} are opened by bribery — it is occupied and passes to ${f.name} at season's end`, Z.gold.bribe);
+      p.siege = null;
+      p.occ = { by: f.id };
+      return;
+    }
+    case "entrench": {
+      const { a, f } = myHost();
+      if (a.fort) fail(`${a.name} is already entrenched.`);
+      spend(f, `${a.name} raises a fort at ${a.at} — battles there are fought on the fort map`, Z.gold.entrench);
+      a.fort = true;
+      return;
+    }
+    case "crusade": {
+      const f = own();
+      if (!s.wars.some((w) => w.split("|").includes(f.id))) fail("A holy war needs a war: declare one first.");
+      if (s.armies.some((x) => x.faction === f.id && x.holy)) fail(`${f.name} already has a holy host in the field.`);
+      const free = (p?: Province) => !!p && p.owner === f.id && !p.occ && !p.siege;
+      const at = (free(prov(s, f.capital || "")) ? f.capital : null) || s.provinces.find((p) => free(p) && p.playable)?.id || s.provinces.find((p) => p.owner === f.id && !p.occ)?.id;
+      if (!at) fail(`${f.name} holds no land to gather the faithful.`);
+      spend(f, `a holy war is proclaimed`);
+      newArmy(s, { name: `Crusade of ${f.name}`, faction: f.id, at: at!, units: [], xp: [], holy: true });
+      L(`CRUSADE — the faithful of ${f.name} gather at ${at}: no upkeep, free regiments from its own roster, disbanded when its wars end`, "battle");
+      return;
+    }
+  }
+}
+
 function setRoster(s: GameState, fid: string, roster: string | null) {
   const c = content(s);
   c.rosterOf ??= {};

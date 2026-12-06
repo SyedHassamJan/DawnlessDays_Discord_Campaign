@@ -115,3 +115,99 @@ describe("GM workshop", () => {
     expect(RATES.upkeepDiscount).toBe(0.5);
   });
 });
+
+describe("Zeal", () => {
+  const mordor: Actor = { role: "player", faction: "Mordor" };
+  const setup = () => {
+    const s = fresh();
+    s.wars = s.wars.filter((k) => !k.split("|").includes("Gondor"));
+    s.allies = s.allies.filter((k) => !k.split("|").includes("Gondor"));
+    for (const k of Object.keys(s.truces)) if (k.split("|").includes("Gondor")) delete s.truces[k];
+    fac(s, "Gondor")!.zeal = 10;
+    fac(s, "Gondor")!.treasury = 50_000;
+    return s;
+  };
+
+  it("declaring war costs Zeal; breaking a truce adds infamy", () => {
+    const s = setup();
+    ok(s, { type: "zeal", act: "declareWar", target: "Mordor" }, gondor);
+    expect(s.wars).toContain("Gondor|Mordor");
+    expect(fac(s, "Gondor")!.zeal).toBe(9);
+    expect(applyAction(s, gondor, { type: "zeal", act: "declareWar", target: "Mordor" }).error).toMatch(/already at war/);
+    s.truces["Dale|Gondor"] = 2;
+    ok(s, { type: "zeal", act: "declareWar", target: "Dale" }, gondor);
+    expect(fac(s, "Gondor")!.zeal).toBe(9 - 1 - 3);
+    expect(s.truces["Dale|Gondor"]).toBeUndefined();
+  });
+
+  it("raids need a war and a host in or next to the province", () => {
+    const s = setup();
+    const host = s.armies.find((a) => a.faction === "Gondor")!;
+    const here = s.provinces.find((p) => p.id === host.at)!;
+    const target = s.provinces.find((p) => here.adj.includes(p.id) && p.owner && p.owner !== "Gondor" && p.playable)
+      || s.provinces.find((p) => p.owner && p.owner !== "Gondor" && p.playable)!;
+    if (!here.adj.includes(target.id)) ok(s, { type: "gm.moveArmy", army: host.id, to: target.adj[0] });
+    ok(s, { type: "gm.editProvince", province: target.id, patch: {} });
+    const raid = { type: "zeal", act: "raid", army: host.id, province: target.id };
+    expect(applyAction(s, gondor, raid).error).toMatch(/not at war/);
+    ok(s, { type: "gm.diplomacy", op: "war", a: "Gondor", b: target.owner! });
+    const far = s.provinces.find((p) => p.owner === target.owner && p.id !== target.id && !p.adj.includes(s.armies.find((a) => a.id === host.id)!.at) && p.id !== s.armies.find((a) => a.id === host.id)!.at)!;
+    expect(applyAction(s, gondor, { ...raid, province: far.id }).error).toMatch(/must stand/);
+    ok(s, raid, gondor);
+    expect(s.provinces.find((p) => p.id === target.id)!.raid).toEqual({ by: "Gondor" });
+    expect(fac(s, "Gondor")!.zeal).toBe(8);
+  });
+
+  it("entrench, sabotage, bribe and crusade", () => {
+    const s = setup();
+    const host = s.armies.find((a) => a.faction === "Gondor")!;
+    ok(s, { type: "zeal", act: "entrench", army: host.id }, gondor);
+    expect(s.armies.find((a) => a.id === host.id)!.fort).toBe(true);
+    expect(fac(s, "Gondor")!).toMatchObject({ zeal: 7, treasury: 48_500 });
+    ok(s, { type: "abandonFort", army: host.id }, gondor);
+
+    const mine = s.provinces.find((p) => p.owner === "Gondor" && p.tier >= 2)!;
+    ok(s, { type: "gm.siege", province: mine.id, op: "start", by: "Mordor" });
+    const turns = s.provinces.find((p) => p.id === mine.id)!.siege!.turns;
+    ok(s, { type: "zeal", act: "sabotage", province: mine.id }, gondor);
+    expect(s.provinces.find((p) => p.id === mine.id)!.siege!.turns).toBe(turns + 1);
+    expect(applyAction(s, gondor, { type: "zeal", act: "sabotage", province: mine.id }).error).toMatch(/already sabotaged/);
+
+    fac(s, "Mordor")!.zeal = 5; fac(s, "Mordor")!.treasury = 2000;
+    ok(s, { type: "zeal", act: "bribe", province: mine.id }, mordor);
+    expect(s.provinces.find((p) => p.id === mine.id)!).toMatchObject({ siege: null, occ: { by: "Mordor" } });
+
+    expect(applyAction(s, gondor, { type: "zeal", act: "crusade" }).error).toMatch(/needs a war|has 5/);
+    fac(s, "Gondor")!.zeal = 10;
+    ok(s, { type: "gm.diplomacy", op: "war", a: "Gondor", b: "Mordor" });
+    ok(s, { type: "zeal", act: "crusade" }, gondor);
+    const holy = s.armies.find((a) => a.faction === "Gondor" && a.holy)!;
+    const unit = CODEX.units.find((u) => u.faction === "Gondor" && u.tier === 5) || CODEX.units.find((u) => u.faction === "Gondor")!;
+    const t0 = fac(s, "Gondor")!.treasury;
+    ok(s, { type: "reinforce", army: holy.id, units: [unit.key, unit.key] }, gondor);
+    expect(fac(s, "Gondor")!.treasury).toBe(t0);
+    const foreign = CODEX.units.find((u) => u.faction === "Mordor")!;
+    expect(applyAction(s, gondor, { type: "reinforce", army: holy.id, units: [foreign.key] }).error).toMatch(/own roster/);
+  });
+
+  it("the GM sets costs, gain per season and per-realm bonuses; seasons apply them automatically", () => {
+    const s = setup();
+    ok(s, { type: "gm.setZeal", rules: { perSeason: 2, costs: { declareWar: 4 } }, perRealm: { Mordor: 3 }, zealOf: { Gondor: 3, Mordor: 0 } });
+    expect(applyAction(s, gondor, { type: "zeal", act: "declareWar", target: "Mordor" }).error).toMatch(/needs 4/);
+    s.phase = "review";
+    resolveSeason(s, () => {});
+    expect(fac(s, "Mordor")!.zeal).toBeGreaterThanOrEqual(5);
+    expect(fac(s, "Gondor")!.zeal).toBeGreaterThanOrEqual(5);
+    ok(s, { type: "gm.setZeal", rules: { enabled: false } });
+    expect(applyAction(s, gondor, { type: "zeal", act: "entrench", army: s.armies.find((a) => a.faction === "Gondor")!.id }).error).toMatch(/suspended/);
+  });
+
+  it("buildings can carry upkeep, paid every season", () => {
+    const s = fresh();
+    ok(s, { type: "gm.saveBuilding", building: { n: "Watchtower Line", levels: [[500, 0, 100], [800, 0, 150]] } });
+    const p = s.provinces.find((x) => x.owner === "Gondor" && x.playable && !x.occ)!;
+    const before = upkeepOf(s, "Gondor").total;
+    ok(s, { type: "gm.editProvince", province: p.id, patch: { bld: [...p.bld, "watchtower_line"] } });
+    expect(upkeepOf(s, "Gondor").total).toBe(before + 20); // 100 at the default 80 % discount
+  });
+});

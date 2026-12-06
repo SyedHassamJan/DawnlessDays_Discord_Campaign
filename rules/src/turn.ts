@@ -1,4 +1,4 @@
-import { armyUpkeep, atWar, barracksUpkeep, fac, incomeOf, prov, upkeepPaid, zealCap } from "./economy";
+import { atWar, fac, incomeOf, prov, upkeepOf, zealCap, zealGain } from "./economy";
 import { loadContent } from "./data";
 import { SEASONS, type Contest, type GameState, type LogLine } from "./types";
 
@@ -95,17 +95,13 @@ export function resolveSeason(s: GameState, log: Log) {
     p.raid = null;
   }
   for (const f of s.factions) {
-    let upkeep = s.provinces
-      .filter((p) => p.playable && p.owner === f.id && !p.occ)
-      .reduce((t, p) => t + Math.round(barracksUpkeep(p) * upkeepPaid()), 0);
-    for (const a of s.armies) if (a.faction === f.id) upkeep += armyUpkeep(a);
+    const upkeep = upkeepOf(s, f.id).total;
     f.treasury += (gain[f.id] || 0) - upkeep;
     if (f.treasury < 0) {
       log(`${f.name} cannot meet upkeep — ${(-f.treasury).toLocaleString("en")} castas short. The GM decides what starves.`, "battle");
       f.treasury = 0;
     }
-    const churches = s.provinces.filter((p) => p.owner === f.id && !p.occ && p.bld.includes("church")).length;
-    f.zeal = Math.min(zealCap(s, f.id), (f.zeal || 0) + 1 + churches);
+    f.zeal = Math.max(0, Math.min(zealCap(s, f.id), (f.zeal || 0) + zealGain(s, f.id)));
     if (gain[f.id] || upkeep) log(`${f.name}: +${(gain[f.id] || 0).toLocaleString("en")} income, −${upkeep.toLocaleString("en")} upkeep`, "", f.id);
   }
   for (const k of Object.keys(s.truces)) {

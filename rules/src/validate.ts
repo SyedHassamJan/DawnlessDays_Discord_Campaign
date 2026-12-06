@@ -81,7 +81,8 @@ const unit = obj({
   class: oneOf("inf_mel", "inf_spr", "inf_pik", "inf_mis", "cav_shk", "cav_mis", "art", "com"),
   missile: bool, mounted: bool, rosters: opt(arr(roster, 20)), img: opt(media),
 });
-const building = obj({ n: name, tip: opt(str(200)), levels: arr(arr(money, 2, 2), 5, 1) });
+const building = obj({ n: name, tip: opt(str(200)), levels: arr(arr(money, 3, 2), 5, 1) });
+const small = int(-99, 99);
 
 const SHAPES: Record<string, Shape> = {
   setOrder: { army: id, to: id },
@@ -99,6 +100,8 @@ const SHAPES: Record<string, Shape> = {
   upgradeSettlement: { province: id },
   cancelJob: { province: id, job },
   endTurn: {},
+  zeal: { act: oneOf("declareWar", "raid", "sabotage", "bribe", "entrench", "crusade"), target: opt(id), province: opt(id), army: opt(id) },
+  abandonFort: { army: id },
 
   "gm.resolveOrders": {},
   "gm.approveTurn": {},
@@ -125,6 +128,16 @@ const SHAPES: Record<string, Shape> = {
   "gm.removeUnit": { key: id },
   "gm.saveBuilding": { key: opt(id), building },
   "gm.removeBuilding": { key: id },
+  "gm.setZeal": {
+    rules: opt(obj({
+      enabled: opt(bool), perSeason: opt(int(0, 20)), perChurch: opt(int(0, 20)), max: opt(int(0, 99)), infamy: opt(int(0, 99)),
+      costs: opt(obj({
+        declareWar: opt(int(0, 99)), raid: opt(int(0, 99)), sabotage: opt(int(0, 99)), bribe: opt(int(0, 99)), entrench: opt(int(0, 99)), crusade: opt(int(0, 99)),
+      })),
+      gold: opt(obj({ entrench: opt(money), bribe: opt(money) })),
+    })),
+    perRealm: opt(record(small, 80)), zealOf: opt(record(int(0, 99), 80)),
+  },
   "gm.resetContent": { kind: oneOf("unit", "building"), key: id },
   "gm.setEconomy": {
     upkeepDiscount: opt(int(0, 100)), applyRevenue: opt(bool),

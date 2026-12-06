@@ -1,8 +1,8 @@
 import codexJson from "../data/codex.json";
 import buildingsJson from "../data/buildings.json";
-import type { BuildingDef, Content, Unit } from "./types";
+import type { BuildingDef, BuildingLevel, Content, Unit, ZealRules } from "./types";
 
-export interface TradeBuilding { n: string; note?: string; l: [number, number][] }
+export interface TradeBuilding { n: string; note?: string; l: BuildingLevel[] }
 export interface StdBuilding { n: string; cost: number; tip: string }
 
 /* ---------------- built-in data (from the legacy campaign) ---------------- */
@@ -18,7 +18,12 @@ const B = buildingsJson as unknown as {
 };
 /** Default share of nominal upkeep (armies and Barracks) that realms do NOT pay. */
 export const DEFAULT_UPKEEP_DISCOUNT = 0.8;
-export const ZEAL_MAX = 10;
+export const ZEAL_DEFAULTS: ZealRules = {
+  enabled: true, perSeason: 1, perChurch: 1, max: 10, infamy: 3,
+  costs: { declareWar: 1, raid: 2, sabotage: 2, bribe: 3, entrench: 3, crusade: 10 },
+  gold: { entrench: 1500, bribe: 1500 },
+  perRealm: {},
+};
 export const TIER_NAMES = ["Village", "Unfortified town", "Fortified city · small", "Fortified city · large", "Grand city"];
 export const UNIT_CLASSES: Record<string, string> = {
   inf_mel: "Melee infantry", inf_spr: "Spear infantry", inf_pik: "Pike infantry", inf_mis: "Missile infantry",
@@ -47,7 +52,7 @@ export const BARRACKS_UPGRADE_COST: Record<string, number> = {};
 export const BARRACKS_UPKEEP: Record<string, number> = {};
 /** Uploaded emblems by realm id (otherwise /emblems/<slug>.png). */
 export const EMBLEMS: Record<string, string> = {};
-export const RATES = { upkeepDiscount: DEFAULT_UPKEEP_DISCOUNT };
+export const RATES: { upkeepDiscount: number; zeal: ZealRules } = { upkeepDiscount: DEFAULT_UPKEEP_DISCOUNT, zeal: structuredClone(ZEAL_DEFAULTS) };
 
 const reset = <T>(target: Record<string, T>, src: Record<string, T>) => {
   for (const k of Object.keys(target)) delete target[k];
@@ -58,7 +63,7 @@ const reset = <T>(target: Record<string, T>, src: Record<string, T>) => {
 export function baseBuilding(key: string): BuildingDef | undefined {
   const std = B.standard[key], tr = B.trade[key];
   if (!std && !tr) return undefined;
-  return { n: (std || tr).n, tip: std?.tip || "", levels: tr ? tr.l.map((x) => [x[0], x[1]] as [number, number]) : [[std.cost, 0]] };
+  return { n: (std || tr).n, tip: std?.tip || "", levels: tr ? tr.l.map((x) => [...x] as BuildingLevel) : [[std.cost, 0]] };
 }
 export const isBaseBuilding = (key: string) => !!(B.standard[key] || B.trade[key]);
 export const isBaseUnit = (key: string) => BASE_CODEX.units.some((u) => u.key === key);
@@ -79,8 +84,8 @@ export function loadContent(c: Content | undefined) {
   reset(TRADE, B.trade);
   for (const [k, b] of Object.entries(c?.buildings || {})) {
     BLD[k] = { n: b.n, cost: b.levels[0][0], tip: b.tip || "" };
-    // A building with revenue or more than one level is a "trade" building: levelled, with income per level.
-    if (b.levels.length > 1 || b.levels.some((l) => l[1] > 0)) TRADE[k] = { n: b.n, l: b.levels.map((l) => [l[0], l[1]]) };
+    // A building with revenue, upkeep or more than one level is a "trade" building: levelled, with income per level.
+    if (b.levels.length > 1 || b.levels.some((l) => l[1] > 0 || (l[2] || 0) > 0)) TRADE[k] = { n: b.n, l: b.levels.map((l) => [...l] as BuildingLevel) };
     else delete TRADE[k];
   }
 
@@ -97,6 +102,11 @@ export function loadContent(c: Content | undefined) {
   Object.assign(BARRACKS_UPGRADE_COST, e.barracksCost || {});
   Object.assign(BARRACKS_UPKEEP, e.barracksUpkeep || {});
   RATES.upkeepDiscount = e.upkeepDiscount ?? DEFAULT_UPKEEP_DISCOUNT;
+  const z = c?.zeal || {};
+  RATES.zeal = {
+    ...ZEAL_DEFAULTS, ...z,
+    costs: { ...ZEAL_DEFAULTS.costs, ...(z.costs || {}) }, gold: { ...ZEAL_DEFAULTS.gold, ...(z.gold || {}) }, perRealm: { ...(z.perRealm || {}) },
+  } as ZealRules;
 
   reset(EMBLEMS, c?.emblems || {});
 }

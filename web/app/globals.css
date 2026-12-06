@@ -162,3 +162,16 @@ input.num { width: 84px; } input.num.sm { width: 48px; }
 .secret pre { background: var(--bg); padding: 8px 10px; border-radius: 6px; user-select: all; white-space: pre-wrap; margin: 8px 0; }
 @media (max-width: 800px) { .ws-split { flex-direction: column; } .ws-list { width: auto; max-height: 30vh; border-right: 0; border-bottom: 1px solid var(--line); } }
 .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin: 0 6px 0 2px; vertical-align: middle; border: 1px solid rgba(255,255,255,.25); }
+
+/* ---------- zeal & timeline ---------- */
+.zeal-btn { color: var(--brass); font-weight: 600; }
+.zeal-row { display: flex; gap: 14px; align-items: flex-start; padding: 10px 0; border-top: 1px solid var(--line); }
+.zeal-row.off { opacity: .55; }
+.zeal-cost { min-width: 64px; font-family: Georgia, serif; font-size: 22px; color: var(--brass); display: flex; flex-direction: column; line-height: 1.1; }
+.zeal-cost small { font-size: 11px; color: var(--dim); font-family: system-ui, sans-serif; }
+.big-inline { font-size: 18px; color: var(--brass); }
+.timeline { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 6; display: flex; align-items: center; gap: 6px;
+  background: rgba(26, 29, 34, .96); border: 1px solid var(--brass); border-radius: 10px; padding: 8px 12px; width: min(900px, calc(100% - 24px)); }
+.timeline input[type=range] { flex: 1; accent-color: var(--brass); min-width: 80px; }
+.tl-label { min-width: 230px; font-size: 13px; }
+.banner.history { border-color: #6b8fc9; }

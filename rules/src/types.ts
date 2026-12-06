@@ -44,7 +44,8 @@ export interface Province {
   available: { key: string; for: string | null }[];
   queue: Job[];
   upg: { toTier: number; payer: string; cost: number } | null;
-  siege: { by: string; turns: number } | null;
+  /** sab = turn in which the defender last sabotaged this siege (once per season). */
+  siege: { by: string; turns: number; sab?: number } | null;
   occ: { by: string } | null;
   raid: { by: string } | null;
   expelled?: boolean;
@@ -106,11 +107,32 @@ export interface GameState {
   content?: Content;
 }
 
-/** A building in editable form. levels[i] = [cost to build (i = 0) or upgrade to level i+1, revenue per season at level i+1]. */
+/** A building in editable form. levels[i] = [cost to build (i = 0) or upgrade to level i+1, revenue per season at level i+1,
+ *  nominal upkeep per season at level i+1 (optional; the global upkeep discount applies)]. */
 export interface BuildingDef {
   n: string;
   tip?: string;
-  levels: [number, number][];
+  levels: BuildingLevel[];
+}
+export type BuildingLevel = [number, number] | [number, number, number];
+
+export type ZealAct = "declareWar" | "raid" | "sabotage" | "bribe" | "entrench" | "crusade";
+export interface ZealRules {
+  /** May players spend Zeal themselves? */
+  enabled: boolean;
+  /** Gained by every realm each season. */
+  perSeason: number;
+  /** Extra per Church the realm owns. */
+  perChurch: number;
+  /** Most Zeal a realm can bank (each Synagogue lowers it by 1). */
+  max: number;
+  /** Zeal lost on top of the war cost when breaking a truce or betraying an ally. */
+  infamy: number;
+  costs: Record<ZealAct, number>;
+  /** Castas paid on top of the Zeal. */
+  gold: { entrench: number; bribe: number };
+  /** Extra Zeal per season for single realms (may be negative). */
+  perRealm: Record<string, number>;
 }
 
 export interface Content {
@@ -136,6 +158,7 @@ export interface Content {
     /** Nominal upkeep of Barracks level N (1–4). */
     barracksUpkeep?: Record<string, number>;
   };
+  zeal?: Partial<Omit<ZealRules, "costs" | "gold">> & { costs?: Partial<ZealRules["costs"]>; gold?: Partial<ZealRules["gold"]> };
 }
 
 export interface LogLine {
