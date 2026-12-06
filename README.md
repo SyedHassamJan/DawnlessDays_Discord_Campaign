@@ -146,6 +146,8 @@ Without R2, season snapshots (gzip, about 20 KB each) are stored in D1, which is
 - **Settlement icons** on every province (village, town, small fort, large fort, gold for a grand city): always in the settlement view, otherwise once zoomed in a little.
 - **Phones:** drag to pan, two fingers to pinch-zoom, tap to pick.
 - **📜 Codex** (everyone): every roster's units with tier, type, men, cost, upkeep paid and pictures; filter by roster, tier, type and name.
+- **Unit portraits:** 467 of the 575 built-in units use the old map's hand-checked portraits (`web/public/units/`, copied by `node scripts/import-unit-icons.mjs` from `reconquista-main/assets/codex_icons.js`; the file is read as text, never run). A picture the GM uploads in the Workshop replaces it.
+- **Fonts:** the title uses *Ringbearer* and headings use *Aniron*, both © Pete Klassen, free for private, non-commercial use only and not to be modified. They are served unchanged from `web/public/fonts/` with their original readme. If the site ever becomes commercial, replace them.
 - **Army planner** (Codex tab): pick up to 20 regiments and see men, cost, upkeep and the Barracks level needed (generals don't count). **Copy code** gives `RQ1|Realm|unit,unit,…` (the old map's format) and **Load code** reads one back. A player can muster it at one of their provinces with a high-enough Barracks; the GM can raise it anywhere.
 - **GM paint brush** (🖌 in the top bar): choose a realm (or “no one”), then click provinces to hand them over. Pick “Paint: off” when done; each click can be undone.
 

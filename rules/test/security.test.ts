@@ -53,6 +53,14 @@ describe("hostile payloads", () => {
     expect(({} as Record<string, unknown>).role).toBeUndefined();
   });
 
+  it("accepts only site pictures: uploads and built-in unit portraits", () => {
+    const unit = (img: string) => ({ type: "gm.saveUnit", unit: { name: "X", faction: "Gondor", tier: 1, cost: 1, upkeep: 0, men: 1, class: "inf_mel", missile: false, mounted: false, img } });
+    expect(validateAction(unit("/units/gondor_gondor_archers.webp")).ok).toBe(true);
+    expect(validateAction(unit("/media/0123456789abcdef0123456789abcdef")).ok).toBe(true);
+    for (const bad of ["https://evil.example/x.webp", "/units/../worker.js", "/units/x.svg", "//evil.example/units/x.webp", "javascript:alert(1)", "/units/X Y.webp"])
+      expect(validateAction(unit(bad)).ok, bad).toBe(false);
+  });
+
   it("cannot smuggle a GM action or edit money as a player", () => {
     expect(rejected({ type: "gm.editFaction", faction: "Gondor", patch: { treasury: 999999 } })).toMatch(/GM/);
     rejected({ type: "endTurn", actor: { role: "gm" } }, { role: "spectator" });

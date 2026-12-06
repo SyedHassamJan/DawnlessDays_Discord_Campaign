@@ -67,8 +67,8 @@ const job: Check = (v, p) => (v === "upg" ? v : int(0, 99)(v, p));
 const name = str(60);
 const color = str(7, /^#[0-9a-fA-F]{6}$/);
 const BIG = 1_000_000_000;
-/** An image uploaded through /api/admin/media. Nothing else may be used as a picture. */
-const media = str(60, /^\/media\/[a-f0-9]{32}$/);
+/** A picture: one uploaded through /api/admin/media, or a built-in unit portrait. Nothing else may be used. */
+const media = str(100, /^\/(media\/[a-f0-9]{32}|units\/[a-z0-9_]{1,80}\.webp)$/);
 const roster = str(40, /^\S(.*\S)?$/);
 const money = int(0, 1_000_000);
 const level = (keys: string[]): Check => (v, p) => {

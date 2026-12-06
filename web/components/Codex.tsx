@@ -106,7 +106,7 @@ export default function Codex({ state: s, you, act, onClose }: { state: GameStat
               {browse.map((u) => (
                 <tr key={u.key}>
                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <td>{u.img && <img className="unit-img" src={u.img} alt="" />}{u.name}{u.mounted ? " 🐎" : ""}{u.missile ? " 🏹" : ""}
+                  <td>{u.img && <img className="unit-img tall" src={u.img} alt="" loading="lazy" />}{u.name}{u.mounted ? " 🐎" : ""}{u.missile ? " 🏹" : ""}
                     {u.general ? <span className="pill human">general</span> : null}{u.recruitable === false ? <span className="pill ai">GM only</span> : null}</td>
                   <td className="small">{u.faction}{u.rosters?.length ? <span className="dim"> +{u.rosters.length}</span> : null}</td>
                   <td>{u.tier}</td><td className="small">{UNIT_CLASSES[u.class] || u.class}</td>
@@ -138,7 +138,8 @@ export default function Codex({ state: s, you, act, onClose }: { state: GameStat
               <tbody>
                 {planUnits.map((u) => (
                   <tr key={u.key}>
-                    <td>{u.name}{u.general ? <span className="pill human">general</span> : null}{u.recruitable === false ? <span className="pill ai">GM only</span> : null}</td>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <td>{u.img && <img className="unit-img" src={u.img} alt="" loading="lazy" />}{u.name}{u.general ? <span className="pill human">general</span> : null}{u.recruitable === false ? <span className="pill ai">GM only</span> : null}</td>
                     <td>{u.tier}</td><td>{u.men}</td><td>{fmt(u.cost)}</td>
                     <td className="nowrap">
                       {count(u.key) > 0 && <button className="btn xs" onClick={() => { const i = plan.lastIndexOf(u.key); setPlan(plan.filter((_, j) => j !== i)); }}>−</button>}

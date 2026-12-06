@@ -7,7 +7,7 @@
     "web"
   ],
   "scripts": {
-    "import": "node scripts/import.mjs && python scripts/clean_map.py && python scripts/resize_emblems.py",
+    "import": "node scripts/import.mjs && node scripts/import-unit-icons.mjs && python scripts/clean_map.py && python scripts/resize_emblems.py",
     "test": "npm -w rules test",
     "typecheck": "npm -w rules run typecheck && npm -w worker run typecheck && npm -w web run typecheck",
     "build": "npm -w web run build",

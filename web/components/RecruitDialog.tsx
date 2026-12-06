@@ -48,7 +48,7 @@ export default function RecruitDialog({ state, at, army, gm, act, onClose }: {
             {units.map((u) => (
               <tr key={u.key} className={canServe(u, fid) ? "" : "foreign"}>
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <td>{u.img && <img className="unit-img" src={u.img} alt="" />}{u.name}{u.mounted ? " 🐎" : ""}{u.missile ? " 🏹" : ""}{u.general ? <span className="pill human">general</span> : null}{u.recruitable === false ? <span className="pill ai">GM only</span> : null}</td>
+                <td>{u.img && <img className="unit-img" src={u.img} alt="" loading="lazy" />}{u.name}{u.mounted ? " 🐎" : ""}{u.missile ? " 🏹" : ""}{u.general ? <span className="pill human">general</span> : null}{u.recruitable === false ? <span className="pill ai">GM only</span> : null}</td>
                 <td>{u.tier}</td><td>{u.men}</td><td>{fmt(u.cost)}</td><td>{fmt(u.upkeep * upkeepPaid())}</td>
                 <td className="nowrap">
                   {count(u.key) > 0 && <button className="btn xs" onClick={() => { const i = picked.lastIndexOf(u.key); setPicked(picked.filter((_, j) => j !== i)); }}>−</button>}
