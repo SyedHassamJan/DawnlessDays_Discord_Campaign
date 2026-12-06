@@ -302,17 +302,24 @@ export default function MapView({ state, mode, selected, reach, onPick, icons = 
       ctx.strokeStyle = "#ff5a3c"; ctx.lineWidth = 4 / z;
       ctx.beginPath(); ctx.arc(p.cx, p.cy, 26 / z, 0, Math.PI * 2); ctx.stroke();
     }
-    // Settlement icons: always in the settlement view, otherwise once zoomed in a little.
-    if (icons && (mode === "settlement" || z > 0.3)) {
+    // Capitals held by their own realm (an enemy who occupies or takes the province removes the medallion).
+    const capitals = state.factions.flatMap((f) => {
+      const p = f.capital ? P.get(f.capital) : undefined;
+      return p && p.owner === f.id && !p.occ ? [{ f, p }] : [];
+    });
+    const capitalIds = new Set(capitals.map((c) => c.p.id));
+    // Settlement icons: always in the settlement view, otherwise once zoomed in a little. A capital shows its emblem instead.
+    const iconsShown = icons && (mode === "settlement" || z > 0.3);
+    if (iconsShown) {
       const u = Math.max(3, Math.min(9, 5 / z));
-      for (const p of state.provinces) if (p.playable) drawSettlement(ctx, p.cx, p.cy - 30 / z, p.tier, u);
+      for (const p of state.provinces) if (p.playable && !capitalIds.has(p.id)) drawSettlement(ctx, p.cx, p.cy - 30 / z, p.tier, u);
     }
-    // Capitals: only while the realm really holds the province (an enemy who occupies or takes it removes the medallion).
-    for (const f of state.factions) {
-      const p = f.capital ? state.provinces.find((x) => x.id === f.capital) : undefined;
-      if (!p || p.owner !== f.id || p.occ) continue;
-      const r = Math.max(11, Math.min(24, 18 * Math.sqrt(z))) / z;
-      drawCapital(ctx, p.cx, p.cy - 30 / z - (icons && (mode === "settlement" || z > 0.3) ? 22 / z : 0) - r, r, emblemImage(f.id, redraw), f.color);
+    for (const { f, p } of capitals) {
+      // Size in screen pixels, smaller when zoomed out so it stays inside the province.
+      const r = Math.max(8, Math.min(20, 18 * Math.sqrt(z))) / z;
+      // Where the town icon would be when icons show; otherwise on the province centre, just above the host badges.
+      const y = iconsShown ? p.cy - 30 / z - r * 0.2 : p.cy - r * 0.6;
+      drawCapital(ctx, p.cx, y, r, emblemImage(f.id, redraw), f.color);
     }
     // Labels when zoomed in.
     if (z > 0.45) {
