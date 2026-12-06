@@ -1,5 +1,7 @@
 # Age of Men — live campaign
 
+**Live:** https://tdd-live.crokator0012.workers.dev
+
 The TDD "Age of Men" campaign as a live multiplayer web app. It replaces the legacy `reconquista-main` page, which kept the whole game in one `index.html` and wrote `campaign.json` to GitHub with a token in the page.
 
 - **Every realm gives orders at the same time.** Hosts march when the last realm ends its turn, when the GM forces it, or at a deadline. The GM then settles battles and approves the season.

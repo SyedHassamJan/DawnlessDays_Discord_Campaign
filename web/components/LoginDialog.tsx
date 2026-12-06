@@ -13,7 +13,8 @@ export default function LoginDialog({ onClose, factions }: { onClose: () => void
 
   useEffect(() => { fetch("/api/login-options").then((r) => r.json()).then(setOpts).catch(() => setOpts({ discord: false, factions: [] })); }, []);
 
-  const name = (id: string) => factions.find((f) => f.id === id)?.name || id;
+  // Every playable realm, so players can find theirs; realms the GM has not given a password yet are greyed out.
+  const realms = factions.filter((f) => !f.npc).slice().sort((a, b) => a.name.localeCompare(b.name));
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true); setErr("");
@@ -35,8 +36,11 @@ export default function LoginDialog({ onClose, factions }: { onClose: () => void
       <form onSubmit={submit} className="stack">
         <select value={faction} onChange={(e) => setFaction(e.target.value)} required>
           <option value="">Choose your realm…</option>
-          {(opts?.factions || []).map((f) => <option key={f} value={f}>{name(f)}</option>)}
           <option value="__gm__">Game Master</option>
+          {realms.map((f) => {
+            const ready = !!opts?.factions.includes(f.id);
+            return <option key={f.id} value={f.id} disabled={!ready}>{f.name}{ready ? "" : " (no password yet)"}</option>;
+          })}
         </select>
         <input type="password" placeholder="Password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" required />
         {err && <div className="error">{err}</div>}
