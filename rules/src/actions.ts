@@ -424,8 +424,10 @@ function gmAction(s: GameState, act: GmAction, L: Log) {
       const f = mustFac(s, act.faction);
       const p = act.patch;
       if (p.capital) mustProv(s, p.capital);
-      const before = { treasury: f.treasury, zeal: f.zeal };
+      const before = { treasury: f.treasury, zeal: f.zeal, capital: f.capital };
       Object.assign(f, pick(p, ["name", "color", "treasury", "capital", "zeal", "npc"]));
+      if (p.capital !== undefined && p.capital !== before.capital)
+        L(p.capital ? `${f.name} raises a new seat at ${mustProv(s, p.capital).name}` : `${f.name} no longer has a capital (GM)`);
       if (p.npc !== undefined) s.ready = s.ready.filter((x) => x !== f.id || !p.npc);
       if (p.roster !== undefined) setRoster(s, f.id, p.roster);
       if (p.emblem !== undefined) setEmblem(s, f.id, p.emblem);

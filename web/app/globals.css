@@ -219,3 +219,4 @@ input.num { width: 84px; } input.num.sm { width: 48px; }
 .search li { padding: 5px 8px; cursor: pointer; border-radius: 4px; font-size: 13px; }
 .search li.on, .search li:hover { background: var(--panel2); color: var(--brass); }
 .brush.on { border-color: var(--accent); color: var(--accent); }
+.cap-star { color: #F0C45A; font-size: .8em; }

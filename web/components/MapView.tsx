@@ -1,6 +1,34 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { GameState } from "@tdd/rules";
+import { emblemSrc } from "./ui";
+
+/** Emblem pictures for the capital medallions, loaded once; `onReady` redraws when one arrives. */
+const emblemCache = new Map<string, HTMLImageElement | null>();
+function emblemImage(fid: string, onReady: () => void) {
+  const src = emblemSrc(fid);
+  if (emblemCache.has(src)) return emblemCache.get(src) || null;
+  emblemCache.set(src, null);
+  const im = new Image();
+  im.onload = () => { emblemCache.set(src, im); onReady(); };
+  im.src = src;
+  return null;
+}
+
+/** A realm's capital: its emblem in a gold ring with a star above (as on the old map). `r` = ring radius in map pixels. */
+function drawCapital(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, im: HTMLImageElement | null, color: string) {
+  ctx.save();
+  ctx.beginPath(); ctx.arc(x, y, r * 1.12, 0, Math.PI * 2); ctx.fillStyle = "#0A0E12"; ctx.fill();
+  ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
+  if (im) { ctx.save(); ctx.clip(); ctx.drawImage(im, x - r, y - r, r * 2, r * 2); ctx.restore(); }
+  else { ctx.fillStyle = color; ctx.fill(); }
+  ctx.beginPath(); ctx.arc(x, y, r * 1.06, 0, Math.PI * 2); ctx.lineWidth = r * 0.16; ctx.strokeStyle = "#C9A03C"; ctx.stroke();
+  const sr = r * 0.45, sy = y - r * 1.12 - sr * 0.9;
+  ctx.beginPath();
+  for (let k = 0; k < 10; k++) { const rr = k % 2 ? sr * 0.45 : sr, an = -Math.PI / 2 + (k * Math.PI) / 5; ctx.lineTo(x + Math.cos(an) * rr, sy + Math.sin(an) * rr); }
+  ctx.closePath(); ctx.fillStyle = "#F0C45A"; ctx.fill(); ctx.lineWidth = r * 0.08; ctx.strokeStyle = "rgba(0,0,0,.8)"; ctx.stroke();
+  ctx.restore();
+}
 
 export type MapMode = "political" | "settlement" | "terrain";
 
@@ -278,6 +306,13 @@ export default function MapView({ state, mode, selected, reach, onPick, icons = 
     if (icons && (mode === "settlement" || z > 0.3)) {
       const u = Math.max(3, Math.min(9, 5 / z));
       for (const p of state.provinces) if (p.playable) drawSettlement(ctx, p.cx, p.cy - 30 / z, p.tier, u);
+    }
+    // Capitals: only while the realm really holds the province (an enemy who occupies or takes it removes the medallion).
+    for (const f of state.factions) {
+      const p = f.capital ? state.provinces.find((x) => x.id === f.capital) : undefined;
+      if (!p || p.owner !== f.id || p.occ) continue;
+      const r = Math.max(11, Math.min(24, 18 * Math.sqrt(z))) / z;
+      drawCapital(ctx, p.cx, p.cy - 30 / z - (icons && (mode === "settlement" || z > 0.3) ? 22 / z : 0) - r, r, emblemImage(f.id, redraw), f.color);
     }
     // Labels when zoomed in.
     if (z > 0.45) {

@@ -149,3 +149,28 @@ describe("map data", () => {
     for (const p of s.provinces) for (const a of p.adj) expect(P.get(a)!.adj, `${a} -> ${p.id}`).toContain(p.id);
   });
 });
+
+describe("capitals", () => {
+  it("a captured capital is lost (+2✦) until the GM names a new one", () => {
+    const s = fresh();
+    const lost = s.factions.find((f) => f.capital && prov(s, f.capital)?.owner === f.id && !f.npc)!;
+    const taker = s.factions.find((f) => f.id !== lost.id)!;
+    const seat = lost.capital!;
+    lost.zeal = 0;
+    expect(applyAction(s, gm, { type: "gm.claim", province: seat, faction: taker.id, mode: "occupy" }).ok).toBe(true);
+    expect(fac(s, lost.id)!.capital).toBe(seat); // occupied, not yet taken
+    const r = applyAction(s, gm, { type: "gm.claim", province: seat, faction: taker.id, mode: "annex" });
+    expect(r.ok).toBe(true);
+    expect(fac(s, lost.id)!.capital).toBeNull();
+    expect(fac(s, lost.id)!.zeal).toBe(2);
+    expect(r.ok && r.log.some((l) => /capital falls/.test(l.txt))).toBe(true);
+    // the GM names a new seat in a province the realm still holds
+    const other = s.provinces.find((p) => p.owner === lost.id)!;
+    const r2 = applyAction(s, gm, { type: "gm.editFaction", faction: lost.id, patch: { capital: other.id } });
+    expect(r2.ok).toBe(true);
+    expect(fac(s, lost.id)!.capital).toBe(other.id);
+    expect(r2.ok && r2.log.some((l) => /new seat/.test(l.txt))).toBe(true);
+    // a player cannot move their own capital
+    expect(applyAction(s, as(lost.id), { type: "gm.editFaction", faction: lost.id, patch: { capital: seat } }).ok).toBe(false);
+  });
+});

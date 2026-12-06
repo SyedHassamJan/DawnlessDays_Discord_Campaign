@@ -6,12 +6,19 @@ type Log = (txt: string, kind?: LogLine["kind"], only?: string) => void;
 
 export const dateLabel = (s: GameState) => `${s.season} ${s.year}`;
 
+/** Zeal a realm gains when its capital falls (campaign rules: "+2✦, and the GM selects its new capital"). */
+export const CAPITAL_LOSS_ZEAL = 2;
+
+/** Whenever a province changes hands: if it was the previous owner's capital, the capital is lost (no seat on the map) until the GM names a new one. */
 export function loseCapitalIfNeeded(s: GameState, prevOwner: string | null, newOwner: string | null, pid: string, log: Log) {
   if (!prevOwner || prevOwner === newOwner) return;
   const f = fac(s, prevOwner);
   if (f && f.capital === pid) {
     f.capital = null;
-    log(`${f.name}'s capital falls — ${pid} is lost.`, "battle");
+    const before = f.zeal || 0;
+    f.zeal = Math.min(Math.max(zealCap(s, f.id), before), before + CAPITAL_LOSS_ZEAL);
+    const name = prov(s, pid)?.name || pid;
+    log(`${f.name}'s capital falls — ${name} is lost${f.zeal > before ? ` (+${f.zeal - before}✦)` : ""}. The GM will name a new seat.`, "battle");
   }
 }
 

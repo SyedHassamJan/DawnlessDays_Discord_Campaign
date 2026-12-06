@@ -151,6 +151,7 @@ Without R2, season snapshots (gzip, about 20 KB each) are stored in D1, which is
 - **Title screen:** the Middle-earth map under a dark vignette and the season. Visitors get **Log in to your realm** (choose the realm, type its password) or **Watch as a visitor**; someone already logged in gets **Enter as <realm>** or **Enter as the Game Master**. Shown once per browser tab.
 - **Sounds:** buttons, tabs, menus and checkboxes click (`web/public/sfx/click.mp3`), the + / − steppers tick (`tick.mp3`), at 50 % volume. 🔊 in the top bar mutes them (remembered per browser).
 - **Army planner** (Codex tab): pick up to 20 regiments and see men, cost, upkeep and the Barracks level needed (generals don't count). **Copy code** gives `RQ1|Realm|unit,unit,…` (the old map's format) and **Load code** reads one back. A player can muster it at one of their provinces with a high-enough Barracks; the GM can raise it anywhere.
+- **Capitals:** each realm's capital shows its emblem in a gold ring with a star (★ also in the province panel). When an enemy occupies or takes it, the medallion disappears. When the province changes hands, the realm loses its capital and gains **+2✦**, and the chronicle says so. The GM names a new seat with **★ Make <realm>'s capital** in the province's GM tools; GM → Realms shows each realm's capital and which have none.
 - **GM paint brush** (🖌 in the top bar): choose a realm (or “no one”), then click provinces to hand them over. Pick “Paint: off” when done; each click can be undone.
 
 ## Not done yet

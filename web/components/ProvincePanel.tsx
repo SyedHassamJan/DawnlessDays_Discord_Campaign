@@ -34,12 +34,12 @@ export default function ProvincePanel({ state, you, id, act, onOrder }: Props) {
       <div className="prov-head">
         {owner && emblem(owner.id, 34)}
         <div>
-          <h2>{p.name}</h2>
+          <h2>{p.name}{owner?.capital === p.id && <span className="cap-star" title={`Capital of ${owner.name}`}> ★</span>}</h2>
           <div className="dim">{p.id} · {TIER_NAMES[p.tier]} · {p.terrain} · move {p.move}</div>
         </div>
       </div>
       <dl className="kv">
-        <dt>Held by</dt><dd style={{ color: owner?.color }}>{owner?.name || "Unclaimed"}</dd>
+        <dt>Held by</dt><dd style={{ color: owner?.color }}>{owner?.name || "Unclaimed"}{owner?.capital === p.id ? " · capital" : ""}</dd>
         <dt>Revenue</dt><dd>{fmt(p.value + tradeIncome(p))} / season</dd>
         <dt>Garrison</dt><dd>{fmt(p.garrison)}</dd>
         {p.occ && <><dt>Occupied</dt><dd>by {p.occ.by} — annexes at season end</dd></>}
@@ -202,6 +202,13 @@ function GmProvince({ state, pid, act }: { state: GameState; pid: string; act: P
             {TIER_NAMES.map((n, i) => <option key={i} value={i}>{i} · {n}</option>)}
           </select>
         </label>
+        {p.owner && (() => {
+          const o = facs.find((f) => f.id === p.owner)!;
+          return o.capital === pid
+            ? <button className="btn xs" title="This realm then has no capital until you name one" onClick={() => act({ type: "gm.editFaction", faction: o.id, patch: { capital: null } }, `${o.name} has no capital now`)}>✕ Remove as {o.name}&apos;s capital</button>
+            : <button className="btn xs" onClick={() => act({ type: "gm.editFaction", faction: o.id, patch: { capital: pid } }, `${p.name} is now ${o.name}'s capital`)}>★ Make {o.name}&apos;s capital{o.capital ? "" : " (it has none)"}</button>;
+        })()}
+        <span />
         <label>Name<input defaultValue={p.name} onBlur={(e) => e.target.value !== p.name && act({ type: "gm.editProvince", province: pid, patch: { name: e.target.value } })} /></label>
         <label>Garrison<input type="number" defaultValue={p.garrison} onBlur={(e) => +e.target.value !== p.garrison && act({ type: "gm.editProvince", province: pid, patch: { garrison: +e.target.value } })} /></label>
       </div>

@@ -90,11 +90,13 @@ function Realms({ s, act }: { s: GameState; act: Props["act"] }) {
     <section>
       <h3>Realms</h3>
       <table className="realms">
-        <thead><tr><th>Realm</th><th>◈</th><th>±/season</th><th>✦</th><th>NPC</th></tr></thead>
+        <thead><tr><th>Realm</th><th>Capital</th><th>◈</th><th>±/season</th><th>✦</th><th>NPC</th></tr></thead>
         <tbody>
           {s.factions.map((f) => (
             <tr key={f.id}>
               <td>{emblem(f.id, 16)} <span style={{ color: f.color }}>{f.name}</span></td>
+              <td className="small">{f.capital ? s.provinces.find((p) => p.id === f.capital)?.name || f.capital
+                : <span className="neg" title="Click one of its provinces on the map, then ★ Make capital in the GM tools">none — pick one</span>}</td>
               <td><input className="num" type="number" defaultValue={f.treasury} key={f.treasury}
                 onBlur={(e) => +e.target.value !== f.treasury && act({ type: "gm.editFaction", faction: f.id, patch: { treasury: +e.target.value } })} /></td>
               <td>{fmt(incomeOf(s, f.id).total - upkeepOf(s, f.id).total)}</td>
