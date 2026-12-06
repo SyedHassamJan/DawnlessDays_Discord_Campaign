@@ -1,6 +1,6 @@
 "use client";
 import { useMemo, useState } from "react";
-import { ARMY_CAP, CODEX, UNITS, UNIT_CLASSES, barracksLevel, canServe, rosterNames, unitsCost, upkeepPaid, type Action, type GameState } from "@tdd/rules";
+import { ALL_ROSTERS, ARMY_CAP, CODEX, UNITS, UNIT_CLASSES, barracksLevel, canServe, rosterNames, unitsCost, upkeepPaid, type Action, type GameState } from "@tdd/rules";
 import { fmt, Modal } from "./ui";
 
 type You = { role: "gm" | "player" | "spectator"; faction?: string };
@@ -21,7 +21,7 @@ export default function Codex({ state: s, you, act, onClose }: { state: GameStat
   const [tab, setTab] = useState<"browse" | "plan">("browse");
   // every roster with units, plus every realm (a new realm shows even before the GM adds its units)
   const rosters = useMemo(() => rosterNames(s.factions.map((f) => f.id)), [s.content, s.factions]); // eslint-disable-line react-hooks/exhaustive-deps
-  const [roster, setRoster] = useState<string>(() => (me ? CODEX.rosterOf[me] || me : ""));
+  const [roster, setRoster] = useState<string>(() => (me && CODEX.rosterOf[me] !== ALL_ROSTERS ? CODEX.rosterOf[me] || me : ""));
   const [tier, setTier] = useState(0);
   const [cls, setCls] = useState("");
   const [q, setQ] = useState("");

@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  BARRACKS_UPGRADE_COST, BARRACKS_UPKEEP, BLD, CODEX, RATES, SETTLEMENT_REVENUE, SETTLEMENT_UPGRADE, TIER_NAMES, TRADE, UNIT_CLASSES,
+  ALL_ROSTERS, BARRACKS_UPGRADE_COST, BARRACKS_UPKEEP, BLD, CODEX, RATES, SETTLEMENT_REVENUE, SETTLEMENT_UPGRADE, TIER_NAMES, TRADE, UNIT_CLASSES,
   ZEAL_DEFAULTS, armyUpkeepFull, barracksUpkeep, baseBuilding, buildingUpkeep, isBaseBuilding, isBaseUnit, playerFactions, rosterNames, zealCap, zealGain,
   type Action, type BuildingDef, type BuildingLevel, type Faction, type GameState, type Unit, type ZealAct, type ZealRules,
 } from "@tdd/rules";
@@ -111,12 +111,13 @@ function RealmForm({ s, f, act, toast, onDone, onDeleted }: { s: GameState; f?: 
   const [npc, setNpc] = useState(f?.npc ?? false);
   const [treasury, setTreasury] = useState(f?.treasury ?? 5000);
   const [emb, setEmb] = useState<string | null>(f ? s.content?.emblems?.[f.id] || null : null);
-  const [rosterMode, setRosterMode] = useState<"own" | "existing">(f && rosterOf(f.id) !== f.id ? "existing" : "own");
-  const [roster, setRoster] = useState(f ? rosterOf(f.id) : "");
+  const [rosterMode, setRosterMode] = useState<"own" | "existing" | "all">(
+    !f ? "own" : rosterOf(f.id) === ALL_ROSTERS ? "all" : rosterOf(f.id) !== f.id ? "existing" : "own");
+  const [roster, setRoster] = useState(f && rosterOf(f.id) !== ALL_ROSTERS ? rosterOf(f.id) : "");
   const rosters = rosterNames(s.factions.map((x) => x.id));
   const id = f?.id || name.trim();
-  const chosenRoster = rosterMode === "own" ? id : roster;
-  const units = CODEX.units.filter((u) => u.faction === chosenRoster).length;
+  const chosenRoster = rosterMode === "own" ? id : rosterMode === "all" ? ALL_ROSTERS : roster;
+  const units = rosterMode === "all" ? CODEX.units.length : CODEX.units.filter((u) => u.faction === chosenRoster).length;
   const lands = f ? s.provinces.filter((p) => p.owner === f.id).length : 0;
   const hosts = f ? s.armies.filter((a) => a.faction === f.id).length : 0;
 
@@ -124,14 +125,14 @@ function RealmForm({ s, f, act, toast, onDone, onDeleted }: { s: GameState; f?: 
     if (!f) {
       const ok = await act({
         type: "gm.createFaction", id, name: name.trim(), color, npc, treasury,
-        ...(rosterMode === "existing" && roster ? { roster } : {}), ...(emb ? { emblem: emb } : {}),
+        ...(rosterMode === "all" ? { roster: ALL_ROSTERS } : rosterMode === "existing" && roster ? { roster } : {}), ...(emb ? { emblem: emb } : {}),
       }, `${name.trim()} created`);
       if (ok) onDone(id);
       return;
     }
     await act({
       type: "gm.editFaction", faction: f.id,
-      patch: { name: name.trim(), color, npc, treasury, roster: rosterMode === "own" ? null : roster || null, emblem: emb },
+      patch: { name: name.trim(), color, npc, treasury, roster: rosterMode === "own" ? null : rosterMode === "all" ? ALL_ROSTERS : roster || null, emblem: emb },
     }, "Saved");
   };
 
@@ -160,6 +161,7 @@ function RealmForm({ s, f, act, toast, onDone, onDeleted }: { s: GameState; f?: 
           <div className="seg">
             <button className={rosterMode === "own" ? "on" : ""} onClick={() => setRosterMode("own")}>Its own roster</button>
             <button className={rosterMode === "existing" ? "on" : ""} onClick={() => setRosterMode("existing")}>Another realm&apos;s roster</button>
+            <button className={rosterMode === "all" ? "on" : ""} onClick={() => setRosterMode("all")}>Every roster</button>
           </div>
           {rosterMode === "existing" && (
             <select value={roster} onChange={(e) => setRoster(e.target.value)}>
@@ -168,7 +170,9 @@ function RealmForm({ s, f, act, toast, onDone, onDeleted }: { s: GameState; f?: 
             </select>
           )}
           <span className="hint">
-            {chosenRoster ? <>Roster <b>{chosenRoster}</b>: {units} unit{units === 1 ? "" : "s"}. </> : null}
+            {rosterMode === "all"
+              ? <>Every roster: all {units} units in the game, and any you add later, count as its own. </>
+              : chosenRoster ? <>Roster <b>{chosenRoster}</b>: {units} unit{units === 1 ? "" : "s"}. </> : null}
             {rosterMode === "own" && "Add its units under Rosters & units after saving."}
           </span>
         </Field>

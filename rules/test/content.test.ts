@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import initial from "../../data/initial-state.json";
 import {
-  BLD, CODEX, EMBLEMS, RATES, TRADE, UNITS, applyAction, canServe, fac, incomeOf, loadContent, playerFactions, resolveSeason, upkeepOf,
+  ALL_ROSTERS, BLD, CODEX, EMBLEMS, RATES, TRADE, UNITS, applyAction, canServe, fac, incomeOf, loadContent, playerFactions, resolveSeason, rosterNames, upkeepOf,
   type Actor, type GameState,
 } from "../src";
 
@@ -42,6 +42,21 @@ describe("GM workshop", () => {
     const p = s.provinces.find((x) => x.owner === "Umbar")!;
     ok(s, { type: "gm.editProvince", province: p.id, patch: { owner: "Rebels of Harad" } });
     expect(playerFactions(s)).not.toContain("Rebels of Harad");
+  });
+
+  it("a realm set to every roster recruits any unit, including ones added later", () => {
+    const s = fresh();
+    ok(s, { type: "gm.createFaction", id: "Event Host", npc: true, roster: ALL_ROSTERS });
+    for (const u of CODEX.units) expect(canServe(u, "Event Host"), u.key).toBe(true);
+    ok(s, { type: "gm.saveUnit", unit: { name: "Eregion Spears", faction: "Eregion", tier: 1, cost: 500, upkeep: 125, men: 135, class: "inf_mel", missile: false, mounted: false } });
+    expect(canServe(CODEX.units.find((u) => u.name === "Eregion Spears")!, "Event Host")).toBe(true);
+    expect(rosterNames(s.factions.map((f) => f.id))).not.toContain(ALL_ROSTERS);
+    expect(canServe(CODEX.units.find((u) => u.faction === "Mordor")!, "Gondor")).toBe(false);
+    // "*" is not a roster a unit can belong to
+    expect(applyAction(s, gm, { type: "gm.saveUnit", unit: { name: "X", faction: "*", tier: 1, cost: 1, upkeep: 0, men: 1, class: "inf_mel", missile: false, mounted: false } }).error).toMatch(/roster/);
+    // back to its own roster
+    ok(s, { type: "gm.editFaction", faction: "Event Host", patch: { roster: null } });
+    expect(canServe(CODEX.units.find((u) => u.faction === "Mordor")!, "Event Host")).toBe(false);
   });
 
   it("refuses bad realm names, duplicates and deleting realms that still hold things", () => {

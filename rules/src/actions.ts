@@ -1,5 +1,5 @@
 import {
-  ARMY_CAP, BARRACKS_UPGRADE_COST, BLD, GARRISON, SETTLEMENT_REVENUE, SETTLEMENT_UPGRADE, TRADE, UNITS,
+  ALL_ROSTERS, ARMY_CAP, BARRACKS_UPGRADE_COST, BLD, GARRISON, SETTLEMENT_REVENUE, SETTLEMENT_UPGRADE, TRADE, UNITS,
   RATES, isBaseBuilding, isBaseUnit, loadContent,
 } from "./data";
 import {
@@ -471,13 +471,13 @@ function gmAction(s: GameState, act: GmAction, L: Log) {
     case "gm.saveUnit": {
       const u = act.unit;
       const roster = u.faction.trim();
-      if (!roster) fail("Choose the roster this unit belongs to.");
+      if (!roster || roster === ALL_ROSTERS) fail("Choose the roster this unit belongs to.");
       if (act.key && !UNITS[act.key]) fail("No such unit.");
       const key = act.key || freeKey(`${roster}_${u.name}`, (k) => !!UNITS[k]);
       const clean: Unit = {
         key, name: u.name.trim(), faction: roster, tier: u.tier, cost: u.cost, upkeep: u.upkeep, men: u.men, class: u.class,
         missile: u.missile, mounted: u.mounted,
-        ...(u.rosters?.length ? { rosters: [...new Set(u.rosters.map((r) => r.trim()).filter((r) => r && r !== roster))] } : {}),
+        ...(u.rosters?.length ? { rosters: [...new Set(u.rosters.map((r) => r.trim()).filter((r) => r && r !== roster && r !== ALL_ROSTERS))] } : {}),
         ...(u.img ? { img: u.img } : {}),
         ...(u.general ? { general: true } : {}),
         ...(u.recruitable === false ? { recruitable: false } : {}),

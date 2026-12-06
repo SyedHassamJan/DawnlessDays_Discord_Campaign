@@ -1,4 +1,4 @@
-import { BARRACKS_UPKEEP, CODEX, RATES, TRADE, UNITS } from "./data";
+import { ALL_ROSTERS, BARRACKS_UPKEEP, CODEX, RATES, TRADE, UNITS } from "./data";
 import type { Army, Faction, GameState, Province, Unit } from "./types";
 
 export const pairKey = (a: string, b: string) => [a, b].sort().join("|");
@@ -44,6 +44,7 @@ export const unitOf = (k: string): Unit | undefined => UNITS[k];
 /** May this realm recruit the unit from its own roster? Units from other rosters are allowed but flagged. */
 export function canServe(u: Unit, fid: string) {
   const realm = CODEX.rosterOf[fid] || fid;
+  if (realm === ALL_ROSTERS) return true;
   return u.faction === realm || (u.rosters || []).includes(realm);
 }
 export const unitsCost = (keys: string[]) => keys.reduce((t, k) => t + (UNITS[k]?.cost || 0), 0);

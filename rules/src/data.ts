@@ -112,9 +112,12 @@ export function loadContent(c: Content | undefined) {
 }
 loadContent(undefined);
 
+/** A realm whose roster is this recruits every unit in the game as its own, including units the GM adds later. */
+export const ALL_ROSTERS = "*";
+
 /** Roster names: every unit's roster, plus each realm's own (which may still be empty). */
 export function rosterNames(factionIds: string[] = []): string[] {
   const names = new Set(CODEX.units.map((u) => u.faction));
-  for (const f of factionIds) names.add(CODEX.rosterOf[f] || f);
+  for (const f of factionIds) if (CODEX.rosterOf[f] !== ALL_ROSTERS) names.add(CODEX.rosterOf[f] || f);
   return [...names].sort((a, b) => a.localeCompare(b));
 }

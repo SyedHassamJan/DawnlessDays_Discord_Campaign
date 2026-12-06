@@ -52,7 +52,7 @@ The **✦** button in a player's top bar opens their Zeal: what they hold, what 
 
 The **⚒ Workshop** button (GM only, top bar) opens a full-screen section:
 
-- **Realms:** create a realm with its name, map colour, treasury, uploaded emblem and roster (its own, or another realm's). Mark it **Human** (players log in; it appears under “Choose your realm” once it has a password) or **AI** (rebels, raiders, event armies: hidden from the login list and never waited for). Edit or delete realms.
+- **Realms:** create a realm with its name, map colour, treasury, uploaded emblem and roster: its own, another realm's, or **Every roster** (every unit in the game counts as its own, including units added later; good for event armies). Mark it **Human** (players log in; it appears under “Choose your realm” once it has a password) or **AI** (rebels, raiders, event armies: hidden from the login list and never waited for). Edit or delete realms.
 - **Rosters & units:** every roster and its units. Add units (name, tier, type, men, cost, upkeep, mounted/missile, picture, other rosters that may recruit it, **General** = may be raised at any Barracks level whatever its tier, **Players may recruit it** off = only the GM can put it in a host), edit built-in ones (with Reset to the original), and remove unused ones.
 - **Buildings:** add buildings with up to 5 levels, each with a cost, revenue per season and upkeep per season, and edit the built-in ones. Make them available in a province from its GM tools.
 - **Economy:** the global upkeep slider (default: realms pay 20 %; “Normal” = 100 %) with a per-realm preview, plus settlement upgrade costs and revenue and Barracks costs and upkeep.
