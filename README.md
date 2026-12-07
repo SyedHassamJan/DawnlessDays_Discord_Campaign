@@ -142,6 +142,9 @@ Without R2, season snapshots (gzip, about 20 KB each) are stored in D1, which is
 
 ## Map, Codex and planner
 
+- **Realms ledger** (bottom left of the map, everyone): every realm that holds land or hosts, with provinces held, treasury and its net next season (income − upkeep; hover a row for both). Your own realm is listed first; click a row to go to that realm's capital. About 8 realms show at once; scroll the mouse wheel over it for the rest. Click the title to fold it away (remembered per browser).
+- **Side panel** (Province · Chronicle · GM): hidden until needed, so the map gets the whole screen. It slides in over the map when you click a province or a host, or press **📖 Chronicle** in the top bar, and slides away with ✕, Escape, or a click on the sea. On phones it slides up from the bottom.
+- **Hosts on the map:** one badge per host (several in one province sit side by side, rows of 4). Click a badge to select the host: only its **unit cards** appear, along the bottom of the map (the province panel does not open; click the badge again, ✕, or anywhere on the map to close them), one card per regiment with portrait, men and chevrons. Hover (or tap) a card for the unit's tier, type, men, cost, upkeep paid and roster. **March… / Hold** are on the strip too. Clicking a host's name in the province panel opens or closes its cards. While a march order or the GM brush is active, a badge click counts as a click on its province.
 - **Find a province** (top bar): type part of a name or a realm; Enter or click centres the map on it and opens it.
 - **Settlement icons** on every province (village, town, small fort, large fort, gold for a grand city): always in the settlement view, otherwise once zoomed in a little.
 - **Phones:** drag to pan, two fingers to pinch-zoom, tap to pick.

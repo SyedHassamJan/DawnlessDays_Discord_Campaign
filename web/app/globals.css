@@ -65,7 +65,22 @@ input.num { width: 84px; } input.num.sm { width: 48px; }
 .map { flex: 1; position: relative; overflow: hidden; background: #162838; cursor: grab; }
 .map-loading { position: absolute; inset: 0; display: grid; place-items: center; color: var(--dim); font-family: Georgia, serif; font-size: 18px; }
 .banner { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); background: rgba(26, 29, 34, .95); border: 1px solid var(--brass); border-radius: 8px; padding: 6px 12px; display: flex; gap: 10px; align-items: center; z-index: 5; }
-.side { width: 380px; max-width: 45vw; background: var(--panel); border-left: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
+/* The side panel slides in over the map (the map keeps its size, so nothing redraws while it moves). */
+/* overflow: hidden clips the closed panel (pushed off the edge); without it the page scrolls sideways onto it. */
+/* clip (not just hidden): a hidden box can still be scrolled by scripts, a clipped one cannot. */
+.body { --side-w: min(380px, 45vw); overflow: hidden; overflow: clip; }
+.map { overflow: clip; }
+.side { position: absolute; top: 0; right: 0; bottom: 0; width: var(--side-w); z-index: 8; background: var(--panel); border-left: 1px solid var(--line);
+  display: flex; flex-direction: column; min-height: 0; box-shadow: -8px 0 24px rgba(0,0,0,.45);
+  transform: translateX(105%); visibility: hidden; transition: transform .3s cubic-bezier(.2,.8,.2,1), visibility 0s linear .3s; }
+.side.open { transform: none; visibility: visible; transition: transform .3s cubic-bezier(.2,.8,.2,1), visibility 0s; }
+.tabs .side-close { flex: 0 0 auto; padding: 9px 13px; color: var(--dim); }
+.tabs .side-close:hover { color: var(--text); }
+/* Keep the unit strip and banners in the part of the map the panel does not cover. */
+.armybar, .banner { transition: left .3s cubic-bezier(.2,.8,.2,1), max-width .3s; }
+.body.side-open .armybar, .body.side-open .banner { left: calc(50% - var(--side-w) / 2); }
+.body.side-open .armybar { max-width: calc(100% - var(--side-w) - 20px); }
+@media (prefers-reduced-motion: reduce) { .side, .side.open, .armybar, .banner { transition: none; } }
 .tabs { display: flex; border-bottom: 1px solid var(--line); }
 .tabs button { flex: 1; background: none; border: 0; color: var(--dim); padding: 9px; cursor: pointer; font: inherit; border-bottom: 2px solid transparent; }
 .tabs button.on { color: var(--text); border-bottom-color: var(--brass); }
@@ -111,7 +126,7 @@ input.num { width: 84px; } input.num.sm { width: 48px; }
 .units td { padding: 3px 4px; border-top: 1px solid var(--line); }
 .units tr.foreign td:first-child { color: var(--brass); }
 
-.toasts { position: fixed; bottom: 16px; left: 16px; display: flex; flex-direction: column; gap: 6px; z-index: 60; }
+.toasts { position: fixed; bottom: 16px; right: 16px; display: flex; flex-direction: column; gap: 6px; z-index: 60; }
 .toast { background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 8px 12px; max-width: 420px; }
 .toast.err { border-color: #7a3328; color: #f3b3a5; }
 .splash { display: grid; place-items: center; align-content: center; gap: 12px; height: 100vh; text-align: center; position: relative; overflow: hidden; isolation: isolate; }
@@ -134,7 +149,11 @@ input.num { width: 84px; } input.num.sm { width: 48px; }
 
 @media (max-width: 800px) {
   .body { flex-direction: column; }
-  .side { width: 100%; max-width: none; height: 45vh; border-left: 0; border-top: 1px solid var(--line); }
+  /* Phones: the panel slides up from the bottom instead. */
+  .side { top: auto; left: 0; width: 100%; max-width: none; height: 45vh; border-left: 0; border-top: 1px solid var(--line); transform: translateY(105%); box-shadow: 0 -8px 24px rgba(0,0,0,.45); }
+  .side.open { transform: none; }
+  .body.side-open .armybar, .body.side-open .banner { left: 50%; }
+  .body.side-open .armybar { max-width: calc(100% - 20px); bottom: calc(45vh + 10px); }
 }
 
 /* ---------- GM workshop ---------- */
@@ -220,3 +239,60 @@ input.num { width: 84px; } input.num.sm { width: 48px; }
 .search li.on, .search li:hover { background: var(--panel2); color: var(--brass); }
 .brush.on { border-color: var(--accent); color: var(--accent); }
 .cap-star { color: #F0C45A; font-size: .8em; }
+
+/* ---------- realms ledger (bottom left of the map) ---------- */
+.ledger { position: absolute; left: 10px; bottom: 10px; width: 290px; max-height: calc(100% - 80px); display: flex; flex-direction: column; z-index: 4;
+  background: rgba(22, 25, 30, .93); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 4px 16px rgba(0,0,0,.45); cursor: default; transition: bottom .15s; }
+.ledger.closed { width: auto; }
+.map:has(.armybar) .ledger { bottom: 162px; }
+.ledger-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; background: none; border: 0; color: var(--brass); cursor: pointer;
+  padding: 6px 10px; font: 15px "Aniron", Georgia, serif; text-align: left; }
+/* About 8 realms tall (column header + 8 rows of 21px); scroll the wheel over it for the rest. */
+.ledger-body { overflow-y: auto; overscroll-behavior: contain; padding: 0 6px 6px; max-height: calc(19px + 8 * 21px + 6px); scroll-snap-type: y mandatory; scroll-padding-top: 19px; scrollbar-width: thin; scrollbar-color: #5c4a22 transparent; }
+.ledger-row { display: grid; grid-template-columns: 1fr 34px 62px 58px; gap: 4px; align-items: center; height: 21px; box-sizing: border-box; padding: 0 4px; border-radius: 4px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.ledger-body .ledger-row { scroll-snap-align: start; }
+.ledger-row.cols { position: sticky; top: 0; height: 19px; background: rgb(22, 25, 30); z-index: 1; }
+.ledger-row > span:not(.nm) { text-align: right; }
+.ledger-row.cols { font-size: 10px; text-transform: uppercase; letter-spacing: .04em; border-bottom: 1px solid var(--line); border-radius: 0; margin-bottom: 2px; }
+.ledger-row.go { cursor: pointer; } .ledger-row.go:hover { background: var(--panel2); }
+.ledger-row.mine { background: #2a2618; outline: 1px solid #5c4a22; }
+.ledger-row .nm { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.ledger-row .nm > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ledger-row .nm .swatch { margin: 0; flex: 0 0 auto; }
+.ledger-row .nm .emblem { flex: 0 0 auto; }
+
+/* ---------- selected host: unit cards (bottom of the map) ---------- */
+.armybar { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); width: max-content; max-width: calc(100% - 20px); box-sizing: border-box; z-index: 5; cursor: default;
+  background: linear-gradient(180deg, rgba(40, 36, 28, .97), rgba(22, 20, 16, .97)); border: 1px solid #6b5a34; border-top: 3px solid; border-radius: 8px;
+  padding: 6px 8px 8px; box-shadow: 0 6px 22px rgba(0,0,0,.6); }
+.armybar-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; min-width: 0; }
+.armybar-head b { white-space: nowrap; }
+.armybar-name { font: 400 19px/1.1 "Aniron", Georgia, serif; color: var(--brass); text-shadow: 0 1px 0 rgba(0,0,0,.8); padding-top: 3px; }
+.armybar-head .dim { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.order-inline { color: #f3e3b3; }
+.cards { display: flex; gap: 3px; overflow-x: auto; padding-bottom: 2px; }
+.ucard { position: relative; flex: 0 0 auto; width: 46px; height: 82px; border-radius: 3px; overflow: hidden; cursor: pointer; background: #0c0d10;
+  border: 1px solid #8a7444; box-shadow: inset 0 0 0 1px rgba(0,0,0,.6); }
+.ucard:hover { border-color: #f0c45a; box-shadow: 0 0 0 1px #f0c45a; }
+.ucard.gen { border-color: #f0c45a; }
+.ucard.empty { cursor: default; background: rgba(0,0,0,.35); border: 1px dashed #4a3f28; box-shadow: none; }
+.ucard.empty:hover { border-color: #4a3f28; box-shadow: none; }
+.ucard img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 0; display: block; user-select: none; }
+.ucard-ph { display: grid; place-items: center; height: 100%; color: var(--dim); font-size: 11px; font-weight: 700; }
+.ucard-xp { position: absolute; top: 1px; left: 2px; color: #f0c45a; font-weight: 800; font-size: 13px; line-height: 1; text-shadow: 0 0 2px #000, 0 0 3px #000; letter-spacing: -2px; }
+.ucard-kind { position: absolute; top: 1px; right: 1px; font-size: 10px; line-height: 1; }
+.ucard-men { position: absolute; left: 0; right: 0; bottom: 0; text-align: center; font-size: 10px; font-weight: 700; color: #fff; background: rgba(0,0,0,.7); padding: 1px 0; }
+.utip { position: fixed; z-index: 70; pointer-events: none; background: rgba(20, 18, 14, .97); border: 1px solid #8a7444; border-radius: 6px; padding: 7px 9px;
+  box-shadow: 0 4px 14px rgba(0,0,0,.6); font-size: 12px; }
+.utip-name { color: #f0c45a; font-weight: 700; font-size: 13px; }
+.utip dl { display: grid; grid-template-columns: 70px 1fr; gap: 1px 8px; margin: 5px 0 0; }
+.utip dt { color: var(--dim); } .utip dd { margin: 0; }
+.army.sel { border-color: var(--brass); box-shadow: 0 0 0 1px var(--brass); }
+.army-head.pickable { cursor: pointer; }
+.army-head.pickable:hover b { color: var(--brass); }
+@media (max-width: 800px) {
+  .ledger { width: 240px; max-height: 40%; }
+  .ledger-row { grid-template-columns: 1fr 28px 52px 50px; }
+  .ucard { width: 38px; height: 68px; }
+  .map:has(.armybar) .ledger { display: none; }
+}

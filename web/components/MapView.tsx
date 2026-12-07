@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { GameState } from "@tdd/rules";
 import { emblemSrc } from "./ui";
 
@@ -43,7 +43,16 @@ interface Props {
   icons?: boolean;
   /** Centre the map on this province; change n to centre again. */
   focus?: { id: string; n: number } | null;
+  /** The host whose badge is highlighted. */
+  selectedArmy?: string | null;
+  /** A host badge was clicked. */
+  onPickArmy?: (armyId: string) => void;
+  /** Overlays drawn over the map (ledger, unit cards). */
+  children?: ReactNode;
 }
+
+/** Where each host badge was drawn last, in map pixels, for clicks. */
+interface BadgeHit { id: string; x: number; y: number; w: number; h: number }
 
 interface Base {
   W: number; H: number;
@@ -187,7 +196,8 @@ function paintSelection(base: Base, s: GameState, selected: string | null, reach
   ctx.putImageData(img, 0, 0);
 }
 
-export default function MapView({ state, mode, selected, reach, onPick, icons = true, focus }: Props) {
+export default function MapView({ state, mode, selected, reach, onPick, icons = true, focus, selectedArmy, onPickArmy, children }: Props) {
+  const badges = useRef<BadgeHit[]>([]);
   const wrap = useRef<HTMLDivElement>(null);
   const cv = useRef<HTMLCanvasElement>(null);
   const mapCan = useRef<HTMLCanvasElement | null>(null);
@@ -262,30 +272,32 @@ export default function MapView({ state, mode, selected, reach, onPick, icons = 
       ctx.fillStyle = "rgba(255,240,200,.95)";
       ctx.beginPath(); ctx.arc(from.cx, from.cy, 7 / z, 0, Math.PI * 2); ctx.fill();
     }
-    // Hosts: one badge per realm per province.
-    const groups = new Map<string, { at: string; faction: string; men: number; n: number }>();
-    for (const a of state.armies) {
-      const k = a.at + "|" + a.faction;
-      const g = groups.get(k) || { at: a.at, faction: a.faction, men: 0, n: 0 };
-      g.men += a.men; g.n++;
-      groups.set(k, g);
-    }
-    const perProv = new Map<string, number>();
-    const r = Math.max(9, 13 / z) ;
+    // Hosts: one badge per host, side by side under the province centre (rows of 4).
+    const perProv = new Map<string, typeof state.armies>();
+    for (const a of state.armies) perProv.set(a.at, [...(perProv.get(a.at) || []), a]);
+    const r = Math.max(9, 13 / z);
+    const bw = r * 2.8, bh = r * 1.6, gap = r * 0.35, PER_ROW = 4;
     ctx.font = `bold ${Math.max(9, 11 / z)}px system-ui, sans-serif`;
     ctx.textAlign = "center"; ctx.textBaseline = "middle";
-    for (const g of groups.values()) {
-      const p = P.get(g.at);
+    const hits: BadgeHit[] = [];
+    for (const [at, list] of perProv) {
+      const p = P.get(at);
       if (!p) continue;
-      const k = perProv.get(g.at) || 0;
-      perProv.set(g.at, k + 1);
-      const gx = p.cx + k * r * 2.2, gy = p.cy + r * 1.6;
-      ctx.fillStyle = col.get(g.faction) || "#999";
-      ctx.strokeStyle = "#0c0d10"; ctx.lineWidth = 2.5 / z;
-      ctx.beginPath(); ctx.roundRect(gx - r * 1.4, gy - r * 0.8, r * 2.8, r * 1.6, r * 0.4); ctx.fill(); ctx.stroke();
-      ctx.fillStyle = "#fff";
-      ctx.fillText(g.men >= 1000 ? (g.men / 1000).toFixed(1) + "k" : String(g.men), gx, gy);
+      list.forEach((a, k) => {
+        const row = Math.floor(k / PER_ROW), inRow = Math.min(PER_ROW, list.length - row * PER_ROW), col0 = k % PER_ROW;
+        const gx = p.cx + (col0 - (inRow - 1) / 2) * (bw + gap), gy = p.cy + r * 1.6 + row * (bh + gap);
+        const on = a.id === selectedArmy;
+        ctx.fillStyle = col.get(a.faction) || "#999";
+        ctx.strokeStyle = on ? "#F0C45A" : "#0c0d10"; ctx.lineWidth = (on ? 4.5 : 2.5) / z;
+        ctx.beginPath(); ctx.roundRect(gx - bw / 2, gy - bh / 2, bw, bh, r * 0.4); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = "#fff";
+        ctx.strokeStyle = "rgba(0,0,0,.55)"; ctx.lineWidth = 2 / z;
+        const label = a.men >= 1000 ? (a.men / 1000).toFixed(1) + "k" : String(a.men);
+        ctx.strokeText(label, gx, gy); ctx.fillText(label, gx, gy);
+        hits.push({ id: a.id, x: gx - bw / 2, y: gy - bh / 2, w: bw, h: bh });
+      });
     }
+    badges.current = hits;
     // Reachable destinations for the host being ordered.
     if (reach) {
       ctx.fillStyle = "rgba(130,255,190,.95)"; ctx.strokeStyle = "#0c0d10"; ctx.lineWidth = 2 / z;
@@ -331,7 +343,7 @@ export default function MapView({ state, mode, selected, reach, onPick, icons = 
         ctx.fillText(p.name, p.cx, p.cy - 10 / z);
       }
     }
-  }, [frame, base, state, reach, icons, mode]);
+  }, [frame, base, state, reach, icons, mode, selectedArmy]);
 
   // The map-label font arrives after the first paint: draw again once it has loaded.
   useEffect(() => {
@@ -368,6 +380,17 @@ export default function MapView({ state, mode, selected, reach, onPick, icons = 
       v.x = Math.max(-el.clientWidth / v.z / 2, Math.min(base.W - el.clientWidth / v.z / 2, v.x));
       v.y = Math.max(-el.clientHeight / v.z / 2, Math.min(base.H - el.clientHeight / v.z / 2, v.y));
     };
+    /** The host badge under a screen point, if any (last drawn wins, as it is on top). */
+    const badgeAt = (clientX: number, clientY: number) => {
+      const rect = c.getBoundingClientRect(), v = view.current;
+      const mx = v.x + (clientX - rect.left) / v.z, my = v.y + (clientY - rect.top) / v.z;
+      const list = badges.current;
+      for (let i = list.length - 1; i >= 0; i--) {
+        const b = list[i];
+        if (mx >= b.x && mx <= b.x + b.w && my >= b.y && my <= b.y + b.h) return b.id;
+      }
+      return null;
+    };
     const two = () => { const [a, b] = [...pts.values()]; return { a, b, d: Math.hypot(a.x - b.x, a.y - b.y) || 1, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 }; };
     const onDown = (e: PointerEvent) => {
       c.setPointerCapture(e.pointerId);
@@ -379,7 +402,11 @@ export default function MapView({ state, mode, selected, reach, onPick, icons = 
       } else if (pts.size === 1) down = { sx: e.clientX, sy: e.clientY, vx: view.current.x, vy: view.current.y, moved: false };
     };
     const onMove = (e: PointerEvent) => {
-      if (!pts.has(e.pointerId)) return;
+      if (!pts.has(e.pointerId)) {
+        // Hovering (no button down): a hand over host badges.
+        if (e.pointerType === "mouse" && onPickArmy) c.style.cursor = badgeAt(e.clientX, e.clientY) ? "pointer" : "";
+        return;
+      }
       pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (pinch && pts.size >= 2) {
         const { d, mx, my } = two(), rect = c.getBoundingClientRect(), v = view.current;
@@ -408,6 +435,8 @@ export default function MapView({ state, mode, selected, reach, onPick, icons = 
         return;
       }
       if (down && !down.moved) {
+        const hit = onPickArmy ? badgeAt(e.clientX, e.clientY) : null;
+        if (hit) { down = null; onPickArmy!(hit); return; }
         const rect = c.getBoundingClientRect(), v = view.current;
         const mx = Math.floor(v.x + (e.clientX - rect.left) / v.z), my = Math.floor(v.y + (e.clientY - rect.top) / v.z);
         const idx = mx >= 0 && my >= 0 && mx < base.W && my < base.H ? base.provOf[my * base.W + mx] : -1;
@@ -442,12 +471,13 @@ export default function MapView({ state, mode, selected, reach, onPick, icons = 
       c.removeEventListener("wheel", onWheel);
       window.removeEventListener("resize", onResize);
     };
-  }, [base, state.provinces, onPick]);
+  }, [base, state.provinces, onPick, onPickArmy]);
 
   return (
     <div ref={wrap} className="map">
       <canvas ref={cv} style={{ width: "100%", height: "100%", display: "block", touchAction: "none" }} />
       {!base && <div className="map-loading">{err || "Unrolling the map…"}</div>}
+      {children}
     </div>
   );
 }

@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { fac, incomeOf, loadContent, playerFactions, reachableFrom, upkeepOf, type Action, type GameState } from "@tdd/rules";
 import { useCampaign } from "@/lib/useCampaign";
-import { installSounds, setSound, soundOn } from "@/lib/sound";
+import { installSounds, play, setSound, soundOn } from "@/lib/sound";
 import MapView, { type MapMode } from "./MapView";
 import ProvincePanel from "./ProvincePanel";
 import GmPanel from "./GmPanel";
@@ -12,6 +12,8 @@ import Workshop from "./Workshop";
 import Timeline from "./Timeline";
 import ZealDialog from "./ZealDialog";
 import Codex from "./Codex";
+import ArmyBar from "./ArmyBar";
+import RealmLedger from "./RealmLedger";
 import { Confirm, emblem, fmt, Toasts, useToasts } from "./ui";
 
 export default function Game() {
@@ -23,7 +25,16 @@ export default function Game() {
   const [mode, setMode] = useState<MapMode>("political");
   const [selected, setSelected] = useState<string | null>(null);
   const [ordering, setOrdering] = useState<string | null>(null); // army id awaiting a destination
-  const [panel, setPanel] = useState<"province" | "gm" | "log">("log");
+  const [armySel, setArmySel] = useState<string | null>(null); // host picked on the map: its unit cards show
+  const [panel, setPanelTab] = useState<"province" | "gm" | "log">("log");
+  // The side panel slides in over the map when something opens it, and out again with ✕ (or Escape).
+  const [sideOpen, setSideOpen] = useState(false);
+  const setPanel = useCallback((t: "province" | "gm" | "log") => { setPanelTab(t); setSideOpen(true); }, []);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && !(e.target as HTMLElement)?.closest?.("input, select, textarea, .mask")) setSideOpen(false); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
   const [login, setLogin] = useState(false);
   const [confirmEnd, setConfirmEnd] = useState(false);
   const [workshop, setWorkshop] = useState(false);
@@ -63,6 +74,7 @@ export default function Game() {
   }, [state, orderingArmy, history]);
 
   const onPick = useCallback((id: string | null) => {
+    if (id) play("click"); // the map is a canvas, not a button: sound it here
     if (brush !== null && you.role === "gm" && !history) {
       const p = id && state?.provinces.find((x) => x.id === id);
       if (p && (p.owner || "") !== brush) act({ type: "gm.editProvince", province: p.id, patch: { owner: brush || null } });
@@ -80,9 +92,21 @@ export default function Game() {
       return;
     }
     setOrdering(null);
+    setArmySel(null);
     setSelected(id);
     if (id) setPanel("province");
+    else setSideOpen(false); // a click on the sea puts the panel away
   }, [orderingArmy, reach, you.role, act, history, brush, state]);
+
+  /** A host badge was clicked: show only that host's unit cards (the side panel stays as it is; click again to close them).
+   *  While painting or ordering, it counts as a click on its province. */
+  const onPickArmy = useCallback((armyId: string) => {
+    const a = (history?.s || state)?.armies.find((x) => x.id === armyId);
+    if (!a) return;
+    if (orderingArmy || (brush !== null && you.role === "gm" && !history)) { onPick(a.at); return; }
+    play("click");
+    setArmySel((cur) => (cur === a.id ? null : a.id));
+  }, [history, state, orderingArmy, brush, you.role, onPick]);
 
   const matches = useMemo(() => {
     const q = find.trim().toLowerCase();
@@ -119,6 +143,10 @@ export default function Game() {
   const iAmReady = !!me && state.ready.includes(me.id);
   const income = me ? incomeOf(state, me.id).total : 0;
   const upkeep = me ? upkeepOf(state, me.id).total : 0;
+  const shown = history?.s || state;
+  const pickedArmy = armySel ? shown.armies.find((a) => a.id === armySel) : undefined;
+  /** Mirrors the server's check (and ProvincePanel's): the GM always, a player for their own realm while orders are open. */
+  const canOrder = (fid: string) => !history && (you.role === "gm" || (state.phase === "orders" && !!me && fid === me.id && !iAmReady));
 
   return (
     <div className="app">
@@ -152,12 +180,14 @@ export default function Game() {
             }} />
           {matches.length > 0 && (
             <ul>{matches.map((p, i) => (
-              <li key={p.id} className={i === hit ? "on" : ""} onMouseDown={(e) => { e.preventDefault(); goTo(p.id); }}>
+              <li key={p.id} className={i === hit ? "on" : ""} onMouseDown={(e) => { e.preventDefault(); play("click"); goTo(p.id); }}>
                 {p.name} <span className="dim small">{p.owner || "unclaimed"}</span>
               </li>
             ))}</ul>
           )}
         </div>
+        <button className={`btn sm ${sideOpen && panel === "log" ? "on" : ""}`}
+          onClick={() => (sideOpen && panel === "log" ? setSideOpen(false) : setPanel("log"))}>📖 Chronicle</button>
         <button className="btn sm" onClick={() => setCodex(true)}>📜 Codex</button>
         <div className="modes">
           {(["political", "settlement", "terrain"] as MapMode[]).map((m) => (
@@ -186,8 +216,15 @@ export default function Game() {
         )}
       </header>
 
-      <main className="body">
-        <MapView state={history?.s || state} mode={mode} selected={selected} reach={reach} onPick={onPick} focus={focus} />
+      <main className={`body ${sideOpen ? "side-open" : ""}`}>
+        <MapView state={shown} mode={mode} selected={selected} reach={reach} onPick={onPick} focus={focus}
+          selectedArmy={pickedArmy?.id ?? null} onPickArmy={onPickArmy}>
+          <RealmLedger state={shown} me={me?.id} onGo={goTo} />
+          {pickedArmy && (
+            <ArmyBar state={shown} army={pickedArmy} can={canOrder(pickedArmy.faction)} gm={you.role === "gm"} act={act}
+              onOrder={setOrdering} onClose={() => setArmySel(null)} />
+          )}
+        </MapView>
         {brush !== null && you.role === "gm" && !history && (
           <div className="banner">Painting: click provinces to give them to <b>{brush ? fac(state, brush)?.name || brush : "no one"}</b>
             <button className="btn sm" onClick={() => setBrush(null)}>Done</button></div>
@@ -201,15 +238,17 @@ export default function Game() {
             <button className="btn sm" onClick={() => setOrdering(null)}>Cancel</button>
           </div>
         )}
-        <aside className="side">
+        <aside className={`side ${sideOpen ? "open" : ""}`} inert={!sideOpen}>
           <nav className="tabs">
             <button className={panel === "province" ? "on" : ""} onClick={() => setPanel("province")}>Province</button>
             <button className={panel === "log" ? "on" : ""} onClick={() => setPanel("log")}>Chronicle</button>
             {you.role === "gm" && <button className={panel === "gm" ? "on" : ""} onClick={() => setPanel("gm")}>GM</button>}
+            <button className="side-close" onClick={() => setSideOpen(false)} aria-label="Close panel" title="Close (Esc)">✕</button>
           </nav>
           <div className="pane">
             {panel === "province" && (selected
-              ? <ProvincePanel state={history?.s || state} you={history ? { role: "spectator" } : you} id={selected} act={act} onOrder={setOrdering} />
+              ? <ProvincePanel state={shown} you={history ? { role: "spectator" } : you} id={selected} act={act} onOrder={setOrdering}
+                  armySel={pickedArmy?.id} onSelectArmy={(id) => setArmySel((cur) => (cur === id ? null : id))} />
               : <p className="dim">Click a province on the map.</p>)}
             {panel === "log" && <LogPanel log={c.log} more={c.loadOlderLog} />}
             {panel === "gm" && you.role === "gm" && <GmPanel c={c} act={act} toast={toasts.push} />}

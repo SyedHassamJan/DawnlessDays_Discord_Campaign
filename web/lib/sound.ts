@@ -28,9 +28,16 @@ function load() {
   return loading;
 }
 
+/** Wake the audio context inside the click itself: Safari (iPhone/iPad) only allows it synchronously in a user gesture. */
+function unlock() {
+  if (ctx && ctx.state !== "running") ctx.resume().catch(() => {});
+}
+
 export async function play(name: Name) {
   if (!soundOn()) return;
-  await load();
+  const first = load();
+  unlock(); // before any await, while the click still counts as a user gesture
+  await first;
   if (!ctx || !gain || !buffers[name]) return;
   if (ctx.state === "suspended") await ctx.resume().catch(() => {});
   const src = ctx.createBufferSource();
@@ -43,12 +50,12 @@ const STEPPER = /^[+−\-–]$/;
 /** One listener for the whole page: anything a player clicks that is a control makes a sound. Returns an uninstaller. */
 export function installSounds() {
   const onClick = (e: MouseEvent) => {
-    const el = (e.target as Element | null)?.closest?.("button, .btn, a.btn, select, summary, [role=button], [role=tab], input[type=checkbox], input[type=radio], .search li");
+    const el = (e.target as Element | null)?.closest?.("button, .btn, a.btn, select, summary, [role=button], [role=tab], input[type=checkbox], input[type=radio], .search li, .ucard:not(.empty), .ledger-row.go, .army-head.pickable");
     if (!el || (el as HTMLButtonElement).disabled || el.classList.contains("disabled")) return;
     play(STEPPER.test((el.textContent || "").trim()) ? "tick" : "click");
   };
   // Start loading on the first touch so the very first click already has its sound ready.
-  const warm = () => { load(); window.removeEventListener("pointerdown", warm, true); };
+  const warm = () => { load(); unlock(); window.removeEventListener("pointerdown", warm, true); };
   window.addEventListener("pointerdown", warm, true);
   document.addEventListener("click", onClick, true);
   return () => { document.removeEventListener("click", onClick, true); window.removeEventListener("pointerdown", warm, true); };

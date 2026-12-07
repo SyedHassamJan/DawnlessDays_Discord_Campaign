@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ARMY_CAP, BARRACKS_UPGRADE_COST, BLD, SETTLEMENT_UPGRADE, TIER_NAMES, TRADE, UNITS,
   barracksLevel, fac, holdout, prov, tradeIncome, tradeLevel, tradeRevenue,
@@ -15,9 +15,13 @@ interface Props {
   id: string;
   act: (a: Action, ok?: string) => Promise<boolean>;
   onOrder: (armyId: string) => void;
+  /** The host picked on the map (highlighted here). */
+  armySel?: string;
+  /** Show (or hide) a host's unit cards. */
+  onSelectArmy?: (armyId: string) => void;
 }
 
-export default function ProvincePanel({ state, you, id, act, onOrder }: Props) {
+export default function ProvincePanel({ state, you, id, act, onOrder, armySel, onSelectArmy }: Props) {
   const p = prov(state, id);
   const [recruit, setRecruit] = useState<{ at: string; army?: Army } | null>(null);
   const [raise, setRaise] = useState(false);
@@ -54,7 +58,7 @@ export default function ProvincePanel({ state, you, id, act, onOrder }: Props) {
       {!armies.length && <p className="dim">None.</p>}
       {armies.map((a) => (
         <ArmyCard key={a.id} a={a} state={state} can={can(a.faction)} gm={gm} act={act} onOrder={onOrder}
-          onReinforce={() => setRecruit({ at: p.id, army: a })} />
+          onReinforce={() => setRecruit({ at: p.id, army: a })} sel={a.id === armySel} onSelect={onSelectArmy && (() => onSelectArmy(a.id))} />
       ))}
       {can(p.owner) && barracksLevel(p) > 0 && !p.occ && (
         <button className="btn block" onClick={() => setRecruit({ at: p.id })}>⚔ Muster a new host here</button>
@@ -70,15 +74,26 @@ export default function ProvincePanel({ state, you, id, act, onOrder }: Props) {
   );
 }
 
-function ArmyCard({ a, state, can, gm, act, onOrder, onReinforce }: {
+function ArmyCard({ a, state, can, gm, act, onOrder, onReinforce, sel, onSelect }: {
   a: Army; state: GameState; can: boolean; gm: boolean; act: Props["act"]; onOrder: (id: string) => void; onReinforce: () => void;
+  sel?: boolean; onSelect?: () => void;
 }) {
   const [openRoll, setOpenRoll] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  // Bring the picked host into view inside the panel's own list only. (scrollIntoView would also scroll the game area
+  // sideways to reveal the panel when it is closed, pushing the whole map off the screen.)
+  useEffect(() => {
+    const el = box.current, pane = el?.closest(".pane") as HTMLElement | null;
+    if (!sel || !el || !pane || !pane.closest(".side.open")) return;
+    const top = el.offsetTop - pane.offsetTop, bottom = top + el.offsetHeight;
+    if (top < pane.scrollTop) pane.scrollTo({ top, behavior: "smooth" });
+    else if (bottom > pane.scrollTop + pane.clientHeight) pane.scrollTo({ top: bottom - pane.clientHeight, behavior: "smooth" });
+  }, [sel]);
   const f = fac(state, a.faction);
   const mates = state.armies.filter((b) => b !== a && b.at === a.at && b.faction === a.faction && b.units && b.holy === a.holy);
   return (
-    <div className="army" style={{ borderLeftColor: f?.color }}>
-      <div className="army-head">
+    <div ref={box} className={`army ${sel ? "sel" : ""}`} style={{ borderLeftColor: f?.color }}>
+      <div className={`army-head ${onSelect ? "pickable" : ""}`} onClick={onSelect} title={onSelect ? (sel ? "Hide unit cards" : "Show unit cards") : undefined}>
         <b>{a.name}</b>
         <span className="dim">{f?.name} · {fmt(a.men)} men{a.units ? ` · ${a.units.length}/${ARMY_CAP}` : ""}{a.fort ? " · entrenched" : ""}{a.holy ? " · holy" : ""}</span>
       </div>
