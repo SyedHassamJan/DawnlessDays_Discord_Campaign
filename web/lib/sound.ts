@@ -18,13 +18,22 @@ function load() {
   if (loading) return loading;
   const AC = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
   if (!AC) return (loading = Promise.resolve());
-  ctx = new AC();
-  gain = ctx.createGain();
-  gain.gain.value = VOLUME;
-  gain.connect(ctx.destination);
-  loading = Promise.all((Object.keys(FILES) as Name[]).map(async (k) => {
-    try { buffers[k] = await ctx!.decodeAudioData(await (await fetch(FILES[k])).arrayBuffer()); } catch { /* no sound is fine */ }
-  })).then(() => undefined);
+  if (!ctx || ctx.state === "closed") {
+    ctx = new AC();
+    gain = ctx.createGain();
+    gain.gain.value = VOLUME;
+    gain.connect(ctx.destination);
+  }
+  loading = Promise.all((Object.keys(FILES) as Name[]).filter((k) => !buffers[k]).map(async (k) => {
+    try {
+      const r = await fetch(FILES[k]);
+      if (!r.ok) throw new Error(`${FILES[k]}: ${r.status}`);
+      buffers[k] = await ctx!.decodeAudioData(await r.arrayBuffer());
+    } catch (e) { console.warn("Sound not loaded:", e); }
+  })).then(() => {
+    // A file that failed (slow or dropped connection) is fetched again on the next click instead of staying silent all session.
+    if ((Object.keys(FILES) as Name[]).some((k) => !buffers[k])) loading = null;
+  });
   return loading;
 }
 
