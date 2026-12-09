@@ -131,7 +131,7 @@ describe("GM workshop", () => {
   });
 });
 
-describe("Zeal", () => {
+describe("Influence", () => {
   const mordor: Actor = { role: "player", faction: "Mordor" };
   const setup = () => {
     const s = fresh();
@@ -143,7 +143,7 @@ describe("Zeal", () => {
     return s;
   };
 
-  it("declaring war costs Zeal; breaking a truce adds infamy", () => {
+  it("declaring war costs Influence; breaking a truce adds infamy", () => {
     const s = setup();
     ok(s, { type: "zeal", act: "declareWar", target: "Mordor" }, gondor);
     expect(s.wars).toContain("Gondor|Mordor");

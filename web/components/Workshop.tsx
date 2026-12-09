@@ -13,7 +13,7 @@ type Act = (a: Action, ok?: string) => Promise<boolean>;
 type Toast = (t: string, k?: "ok" | "err") => void;
 interface Props { c: Campaign; act: Act; toast: Toast; onClose: () => void }
 
-const TABS = { realms: "Realms", rosters: "Rosters & units", buildings: "Buildings", economy: "Economy", zeal: "Zeal", players: "Players & passwords" } as const;
+const TABS = { realms: "Realms", rosters: "Rosters & units", buildings: "Buildings", economy: "Economy", zeal: "Influence", players: "Players & passwords" } as const;
 type Tab = keyof typeof TABS;
 
 /** The GM's workshop: realms, rosters, buildings, economy and players, in one full-screen section. */
@@ -537,9 +537,9 @@ function EconomyTab({ s, act }: { s: GameState; act: Act }) {
   );
 }
 
-/* ---------------- Zeal ---------------- */
+/* ---------------- Influence ---------------- */
 const ZEAL_LABELS: Record<ZealAct, string> = {
-  declareWar: "Declare war", raid: "Raid", sabotage: "Sabotage a siege", bribe: "Bribe the gates", entrench: "Entrench", crusade: "Crusade",
+  declareWar: "Declare war", raid: "Raid", sabotage: "Sabotage a siege", bribe: "Bribe the gates", entrench: "Entrench", crusade: "Call to war",
 };
 function ZealTab({ s, act }: { s: GameState; act: Act }) {
   const content = s.content;
@@ -553,29 +553,29 @@ function ZealTab({ s, act }: { s: GameState; act: Act }) {
   const saveRules = () => act({
     type: "gm.setZeal",
     rules: { enabled: z.enabled, perSeason: z.perSeason, perChurch: z.perChurch, max: z.max, infamy: z.infamy, costs: z.costs, gold: z.gold },
-  }, "Zeal rules saved");
-  const saveRealms = () => act({ type: "gm.setZeal", perRealm: Object.fromEntries(s.factions.map((f) => [f.id, z.perRealm[f.id] || 0])), zealOf }, "Realm Zeal saved");
+  }, "Influence rules saved");
+  const saveRealms = () => act({ type: "gm.setZeal", perRealm: Object.fromEntries(s.factions.map((f) => [f.id, z.perRealm[f.id] || 0])), zealOf }, "Realm Influence saved");
   const changedRealms = Object.keys(zealOf).length > 0 || JSON.stringify(Object.entries(z.perRealm).filter(([, v]) => v)) !== JSON.stringify(Object.entries(RATES.zeal.perRealm).filter(([, v]) => v));
 
   return (
     <div className="ws-main full econ">
       <section className="card">
-        <h3>How Zeal works</h3>
-        <p className="hint">Every season, when you approve it, each realm gains Zeal automatically: the amount per season, plus the amount per Church it owns, plus any bonus you give it below. A realm never banks more than the limit (each Synagogue it owns lowers that by 1). Players spend Zeal themselves from the <b>✦</b> button in the top bar while orders are open.</p>
+        <h3>How Influence works</h3>
+        <p className="hint">Every season, when you approve it, each realm gains Influence automatically: the amount per season, plus the amount per Temple it owns, plus any bonus you give it below. A realm never banks more than the limit (each Synagogue it owns lowers that by 1). Players spend Influence themselves from the <b>✦</b> button in the top bar while orders are open.</p>
         <div className="form-grid">
-          <Field label="Players may spend Zeal">
+          <Field label="Players may spend Influence">
             <div className="seg">
               <button className={z.enabled ? "on" : ""} onClick={() => setZ({ ...z, enabled: true })}>On</button>
               <button className={!z.enabled ? "on" : ""} onClick={() => setZ({ ...z, enabled: false })}>Suspended</button>
             </div>
           </Field>
           <Field label="Gained by every realm each season"><input type="number" min={0} max={20} value={z.perSeason} onChange={(e) => setZ({ ...z, perSeason: n(e.target.value, 0, 20) })} /></Field>
-          <Field label="Extra per Church"><input type="number" min={0} max={20} value={z.perChurch} onChange={(e) => setZ({ ...z, perChurch: n(e.target.value, 0, 20) })} /></Field>
-          <Field label="Most Zeal a realm can bank"><input type="number" min={0} max={99} value={z.max} onChange={(e) => setZ({ ...z, max: n(e.target.value) })} /></Field>
+          <Field label="Extra per Temple"><input type="number" min={0} max={20} value={z.perChurch} onChange={(e) => setZ({ ...z, perChurch: n(e.target.value, 0, 20) })} /></Field>
+          <Field label="Most Influence a realm can bank"><input type="number" min={0} max={99} value={z.max} onChange={(e) => setZ({ ...z, max: n(e.target.value) })} /></Field>
           <Field label="Infamy (extra cost to break a truce or betray an ally)"><input type="number" min={0} max={99} value={z.infamy} onChange={(e) => setZ({ ...z, infamy: n(e.target.value) })} /></Field>
         </div>
         <table className="units">
-          <thead><tr><th>Action</th><th>Zeal cost</th><th>Castas</th><th className="dim">Default</th></tr></thead>
+          <thead><tr><th>Action</th><th>Influence cost</th><th>Castas</th><th className="dim">Default</th></tr></thead>
           <tbody>
             {(Object.keys(ZEAL_LABELS) as ZealAct[]).map((k) => (
               <tr key={k}>
@@ -591,15 +591,15 @@ function ZealTab({ s, act }: { s: GameState; act: Act }) {
         </table>
         <div className="row end">
           <button className="btn ghost" onClick={() => setZ({ ...structuredClone(ZEAL_DEFAULTS), perRealm: z.perRealm })}>Campaign defaults</button>
-          <button className="btn primary" onClick={saveRules}>Save Zeal rules</button>
+          <button className="btn primary" onClick={saveRules}>Save Influence rules</button>
         </div>
       </section>
 
       <section className="card">
-        <h3>Zeal of each realm</h3>
-        <p className="hint">Set a realm&apos;s Zeal now, or give it a lasting bonus (or penalty) per season, e.g. +1 for a holy order, −1 for a realm in turmoil. “Next season” shows what it will gain automatically.</p>
+        <h3>Influence of each realm</h3>
+        <p className="hint">Set a realm&apos;s Influence now, or give it a lasting bonus (or penalty) per season, e.g. +1 for a temple order, −1 for a realm in turmoil. “Next season” shows what it will gain automatically.</p>
         <table className="units">
-          <thead><tr><th>Realm</th><th>Zeal now</th><th>Limit</th><th>Bonus per season</th><th>Next season</th></tr></thead>
+          <thead><tr><th>Realm</th><th>Influence now</th><th>Limit</th><th>Bonus per season</th><th>Next season</th></tr></thead>
           <tbody>
             {realms.map((f) => {
               const bonus = z.perRealm[f.id] || 0;
@@ -618,7 +618,7 @@ function ZealTab({ s, act }: { s: GameState; act: Act }) {
             })}
           </tbody>
         </table>
-        <div className="row end"><button className="btn primary" disabled={!changedRealms} onClick={saveRealms}>Save realm Zeal</button></div>
+        <div className="row end"><button className="btn primary" disabled={!changedRealms} onClick={saveRealms}>Save realm Influence</button></div>
       </section>
     </div>
   );

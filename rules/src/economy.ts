@@ -35,7 +35,7 @@ export const holdout = (p: Province) =>
 
 const owned = (s: GameState, fid: string) => s.provinces.filter((p) => p.playable && p.owner === fid && !p.occ);
 export const zealCap = (s: GameState, fid: string) => Math.max(0, RATES.zeal.max - owned(s, fid).filter((p) => p.bld.includes("synagogue")).length);
-/** Zeal a realm gains at the end of the season (before the cap). */
+/** Influence a realm gains at the end of the season (before the cap). */
 export const zealGain = (s: GameState, fid: string) =>
   RATES.zeal.perSeason + RATES.zeal.perChurch * owned(s, fid).filter((p) => p.bld.includes("church")).length + (RATES.zeal.perRealm[fid] || 0);
 

@@ -2,6 +2,8 @@
 
 **Live:** https://tdd-live.crokator0012.workers.dev
 
+**Changing the game?** Read [HANDOFF.md](HANDOFF.md) first: the release checklist, where things live, recipes and known pitfalls.
+
 The TDD "Age of Men" campaign as a live multiplayer web app. It replaces the legacy `reconquista-main` page, which kept the whole game in one `index.html` and wrote `campaign.json` to GitHub with a token in the page.
 
 - **Every realm gives orders at the same time.** Hosts march when the last realm ends its turn, when the GM forces it, or at a deadline. The GM then settles battles and approves the season.
@@ -26,14 +28,14 @@ The TDD "Age of Men" campaign as a live multiplayer web app. It replaces the leg
 orders ──(all realms End turn │ GM "Resolve orders now" │ deadline passes)──▶ review ──(GM "Approve season")──▶ orders, next season
 ```
 
-- **Orders:** players march hosts (one move per host per season, at most `allowance` = 3 movement points, ending on enemy ground stops the march), muster and reinforce, disband, split, merge, transfer, and queue construction. **End turn** asks for confirmation, then locks that realm. Only the GM can reopen it.
+- **Orders:** players march hosts (one move per host per season, at most `allowance` = 3 movement points, ending on enemy ground stops the march), muster and reinforce, disband (refunds the cost; a GM disband refunds nothing), split, merge, transfer, queue construction, and **💰 Send** castas to another realm (leaves the sender's treasury at once; only the two realms see it in the chronicle). The GM sets any regiment's chevrons with − / + in the muster roll, and the paint brush works on enemy land: first click occupies (stripes), second click annexes, a click by the owner lifts the occupation. **End turn** asks for confirmation, then locks that realm. Only the GM can reopen it.
 - **Resolve:** every order executes at once. Provinces where hostile hosts meet, hosts that swapped places with an enemy, and invasions of undefended enemy land are listed as *contested* for the GM.
 - **Review:** players are locked. The GM records battles (losses come off the cheapest regiments first, and the losers retreat), occupies, besieges, completes or declines construction, then approves the season.
-- **Approve season:** occupations annex, siege clocks tick, income, upkeep (20 %), Zeal, truces, and the clock advances. A gzip snapshot of the finished season goes to D1.
+- **Approve season:** occupations annex, siege clocks tick, income, upkeep (20 %), Influence, truces, and the clock advances. A gzip snapshot of the finished season goes to D1.
 
-## Zeal (players)
+## Influence (players)
 
-The **✦** button in a player's top bar opens their Zeal: what they hold, what they gain next season, and the actions they may take while orders are open. Default costs follow the legacy rules; the GM can change them.
+The **✦** button in a player's top bar opens their Influence: what they hold, what they gain next season, and the actions they may take while orders are open. Default costs follow the legacy rules; the GM can change them.
 
 | Cost | Action |
 | :-: | :-- |
@@ -42,7 +44,7 @@ The **✦** button in a player's top bar opens their Zeal: what they hold, what 
 | 2 ✦ | **Sabotage a siege** of your own city: +1 season, once per season. |
 | 3 ✦ + 1,500 | **Bribe the gates** of a city you besiege: occupied now, yours at season's end. |
 | 3 ✦ + 1,500 | **Entrench**: the host raises a fort (abandoning it is free). |
-| 10 ✦ | **Crusade** (while at war): a holy host at the capital; no upkeep, free regiments of the realm's own roster, disbands when its wars end. |
+| 10 ✦ | **Call to war** (while at war): a war host at the capital; no upkeep, free regiments of the realm's own roster, disbands when its wars end. |
 
 ## Turn-map timeline
 
@@ -56,7 +58,7 @@ The **⚒ Workshop** button (GM only, top bar) opens a full-screen section:
 - **Rosters & units:** every roster and its units. Add units (name, tier, type, men, cost, upkeep, mounted/missile, picture, other rosters that may recruit it, **General** = may be raised at any Barracks level whatever its tier, **Players may recruit it** off = only the GM can put it in a host), edit built-in ones (with Reset to the original), and remove unused ones.
 - **Buildings:** add buildings with up to 5 levels, each with a cost, revenue per season and upkeep per season, and edit the built-in ones. Make them available in a province from its GM tools.
 - **Economy:** the global upkeep slider (default: realms pay 20 %; “Normal” = 100 %) with a per-realm preview, plus settlement upgrade costs and revenue and Barracks costs and upkeep.
-- **Zeal:** turn player Zeal actions on or off; set the Zeal every realm gains each season, the extra per Church, the bank limit, the infamy penalty, the cost of each action, and a per-realm bonus or penalty. Zeal is added automatically when you approve a season.
+- **Influence:** turn player Influence actions on or off; set the Influence every realm gains each season, the extra per Temple, the bank limit, the infamy penalty, the cost of each action, and a per-realm bonus or penalty. Influence is added automatically when you approve a season.
 - **Players & passwords:** who is online right now, who has ended their turn, password status and last login per realm. Generate passwords one at a time or for every realm without one (shown once, to copy), set your own, remove, and change the GM password.
 
 These changes are stored in the campaign state (`content`), so they sync live, save with snapshots and exports, and can be undone. Pictures are shrunk in the browser, checked by their bytes on the server (PNG, JPEG or WebP only, 512 KB at most) and kept in D1, served at `/media/<id>`.
@@ -67,7 +69,7 @@ The GM can override anything at any time: move any host anywhere, edit realms an
 
 The browser is never trusted. Anyone can open DevTools, edit the page, or send their own messages from the console, so every protection lives on the server:
 
-- **All game rules run on the server.** A player can only send *requests*. Each one is shape-checked by `rules/src/validate.ts`: right types and ranges, size caps, unknown fields dropped, `__proto__` and similar tricks refused. Then the rules check whose realm it is, the phase, the money, movement range and Barracks. Treasuries, Zeal and positions in the browser are a read-only copy; editing them changes nothing.
+- **All game rules run on the server.** A player can only send *requests*. Each one is shape-checked by `rules/src/validate.ts`: right types and ranges, size caps, unknown fields dropped, `__proto__` and similar tricks refused. Then the rules check whose realm it is, the phase, the money, movement range and Barracks. Treasuries, Influence and positions in the browser are a read-only copy; editing them changes nothing.
 - **Hidden information is never sent.** Other realms' march orders are removed before the state leaves the server, so DevTools cannot show them.
 - **SQL injection:** every D1 and Durable Object query uses bound `?` parameters; user input is never part of an SQL string. `security-e2e.mjs` tries the usual injection strings at the login.
 - **Sessions** are HMAC-signed, HttpOnly, Secure, SameSite=Lax cookies, so page scripts cannot read them and a forged or edited cookie is ignored. Changing or removing a realm password ends every session made with the old one. Discord users' realm and role are re-read from D1 on every connect.

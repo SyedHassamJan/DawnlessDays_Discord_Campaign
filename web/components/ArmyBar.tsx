@@ -29,7 +29,7 @@ export default function ArmyBar({ state, army: a, can, gm, act, onOrder, onClose
         {emblem(a.faction, 20)}
         <b className="armybar-name">{a.name}</b>
         <span className="dim small">
-          {f?.name || a.faction} · {fmt(a.men)} men{a.units ? ` · ${units.length}/${ARMY_CAP}` : ""}{a.fort ? " · entrenched" : ""}{a.holy ? " · holy" : ""}
+          {f?.name || a.faction} · {fmt(a.men)} men{a.units ? ` · ${units.length}/${ARMY_CAP}` : ""}{a.fort ? " · entrenched" : ""}{a.holy ? " · war host" : ""}
           {a.order ? <> · <span className="order-inline">→ {a.order.to}</span></> : ""}
         </span>
         <span className="spacer" />

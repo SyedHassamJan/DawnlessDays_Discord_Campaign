@@ -88,13 +88,13 @@ const pw = await (await fetch(`${base}/api/admin/passwords`, { headers: { Cookie
 check(Array.isArray(pw.passwords) && pw.passwords.some((r) => r.faction === "Gondor" && r.last_login) && !JSON.stringify(pw).includes("pbkdf2"), "password list shows realms and last login, never hashes");
 check((await fetch(`${base}/api/admin/passwords`, { headers: { Cookie: gondorCookie } })).status === 403, "players cannot read the password list");
 
-/* ---- Zeal ---- */
-check((await gm.send({ type: "gm.setZeal", rules: { perSeason: 2 }, zealOf: { Gondor: 10 } })).t === "ack", "GM sets Zeal rules and Gondor's Zeal");
+/* ---- Influence ---- */
+check((await gm.send({ type: "gm.setZeal", rules: { perSeason: 2 }, zealOf: { Gondor: 10 } })).t === "ack", "GM sets Influence rules and Gondor's Influence");
 const host = gondor.state.armies.find((a) => a.faction === "Gondor" && !a.fort);
-check((await gondor.send({ type: "zeal", act: "entrench", army: host.id })).t === "ack", "Gondor spends Zeal to entrench");
+check((await gondor.send({ type: "zeal", act: "entrench", army: host.id })).t === "ack", "Gondor spends Influence to entrench");
 await sleep(300);
-check(watcher.state.armies.find((a) => a.id === host.id).fort === true && gondor.state.factions.find((f) => f.id === "Gondor").zeal === 7, "everyone sees the fort; Gondor's Zeal drops by 3");
-check((await watcher.send({ type: "zeal", act: "crusade" })).t === "error", "spectators cannot spend Zeal");
+check(watcher.state.armies.find((a) => a.id === host.id).fort === true && gondor.state.factions.find((f) => f.id === "Gondor").zeal === 7, "everyone sees the fort; Gondor's Influence drops by 3");
+check((await watcher.send({ type: "zeal", act: "crusade" })).t === "error", "spectators cannot spend Influence");
 
 /* ---- generals, GM-only units, painting ---- */
 const gp = gondor.state.provinces.find((p) => p.owner === "Gondor" && !p.occ);

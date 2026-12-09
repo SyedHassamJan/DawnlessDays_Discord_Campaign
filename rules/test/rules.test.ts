@@ -174,3 +174,38 @@ describe("capitals", () => {
     expect(applyAction(s, as(lost.id), { type: "gm.editFaction", faction: lost.id, patch: { capital: seat } }).ok).toBe(false);
   });
 });
+
+describe("refunds, chevrons, sending money", () => {
+  const withUnits = (s: GameState) => s.armies.find((a) => a.units && a.units.length > 1 && !a.holy)!;
+
+  it("refunds a player's own disband but not the GM's", () => {
+    const s = fresh(), a = withUnits(s), f = fac(s, a.faction)!, cost = UNITS[a.units![0]].cost;
+    const t0 = f.treasury;
+    expect(applyAction(s, gm, { type: "disband", army: a.id, index: 0 }).ok).toBe(true);
+    expect(f.treasury).toBe(t0);
+    const s2 = fresh(), b = withUnits(s2), g = fac(s2, b.faction)!, t1 = g.treasury;
+    expect(applyAction(s2, as(b.faction), { type: "disband", army: b.id, index: 0 }).ok).toBe(true);
+    expect(g.treasury).toBe(t1 + cost);
+  });
+
+  it("lets only the GM set chevrons", () => {
+    const s = fresh(), a = withUnits(s);
+    expect(applyAction(s, as(a.faction), { type: "gm.setChevrons", army: a.id, index: 0, xp: 3 }).ok).toBe(false);
+    expect(applyAction(s, gm, { type: "gm.setChevrons", army: a.id, index: 1, xp: 3 }).ok).toBe(true);
+    expect(army(s, a.id)!.xp![1]).toBe(3);
+    expect(army(s, a.id)!.xp).toHaveLength(a.units!.length);
+  });
+
+  it("moves castas between realms and refuses overdrafts", () => {
+    const s = fresh();
+    const [x, y] = playerFactions(s).slice(0, 2);
+    const fx = fac(s, x)!, fy = fac(s, y)!, tx = fx.treasury, ty = fy.treasury;
+    expect(applyAction(s, as(x), { type: "sendMoney", to: y, amount: 10 }).ok).toBe(true);
+    expect(fx.treasury).toBe(tx - 10);
+    expect(fy.treasury).toBe(ty + 10);
+    expect(applyAction(s, as(x), { type: "sendMoney", to: y, amount: tx + 1 }).ok).toBe(false);
+    expect(applyAction(s, as(x), { type: "sendMoney", to: x, amount: 1 }).ok).toBe(false);
+    expect(applyAction(s, as(x), { type: "sendMoney", to: y, amount: -5 }).ok).toBe(false);
+    expect(applyAction(s, gm, { type: "sendMoney", to: y, amount: 1 }).ok).toBe(false);
+  });
+});

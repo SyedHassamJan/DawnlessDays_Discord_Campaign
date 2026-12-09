@@ -12,7 +12,7 @@ function Row({ on, cost, title, gold = 0, children, desc }: { on: boolean; cost:
   );
 }
 
-/** A player's Zeal: what it buys, and the targets each action may take right now. The server re-checks everything. */
+/** A player's Influence: what it buys, and the targets each action may take right now. The server re-checks everything. */
 export default function ZealDialog({ state: s, me, act, onClose }: { state: GameState; me: string; act: (a: Action, ok?: string) => Promise<boolean>; onClose: () => void }) {
   const Z = RATES.zeal;
   const f = fac(s, me)!;
@@ -43,13 +43,13 @@ export default function ZealDialog({ state: s, me, act, onClose }: { state: Game
   const breaking = target && (s.truces[pairKey(me, target.id)] !== undefined || isAllied(s, me, target.id));
 
   return (
-    <Modal title={`${f.name}'s Zeal`} onClose={onClose} wide>
+    <Modal title={`${f.name}'s Influence`} onClose={onClose} wide>
       <p>
         You hold <b className="big-inline">{f.zeal}✦</b> of {zealCap(s, me)} · next season <b className="pos">+{zealGain(s, me)}</b>
-        <span className="dim"> ({Z.perSeason} a season{Z.perChurch ? `, +${Z.perChurch} per Church` : ""}{Z.perRealm[me] ? `, ${Z.perRealm[me] > 0 ? "+" : ""}${Z.perRealm[me]} granted by the GM` : ""})</span>
+        <span className="dim"> ({Z.perSeason} a season{Z.perChurch ? `, +${Z.perChurch} per Temple` : ""}{Z.perRealm[me] ? `, ${Z.perRealm[me] > 0 ? "+" : ""}${Z.perRealm[me]} granted by the GM` : ""})</span>
       </p>
-      {!Z.enabled && <p className="alert">The GM has suspended Zeal actions.</p>}
-      {locked && Z.enabled && <p className="alert">{s.phase !== "orders" ? "Zeal can be spent while orders are open." : "You have ended your turn."}</p>}
+      {!Z.enabled && <p className="alert">The GM has suspended Influence actions.</p>}
+      {locked && Z.enabled && <p className="alert">{s.phase !== "orders" ? "Influence can be spent while orders are open." : "You have ended your turn."}</p>}
 
       <Row on={can("declareWar", 0)} cost={Z.costs.declareWar} title="Declare war" desc={`Starts a war at once. Breaking a truce or betraying an ally costs ${Z.infamy}✦ more (infamy).`}>
         <select value={pick.war || ""} onChange={(e) => set("war", e.target.value)}>
@@ -99,12 +99,12 @@ export default function ZealDialog({ state: s, me, act, onClose }: { state: Game
         ))}
       </Row>
 
-      <Row on={can("crusade", 0)} cost={Z.costs.crusade} title="Crusade" desc="While at war: a holy host gathers at your capital. It pays no upkeep and musters regiments of your own roster for free; it disbands when your wars end.">
+      <Row on={can("crusade", 0)} cost={Z.costs.crusade} title="Call to war" desc="While at war: a war host gathers at your capital. It pays no upkeep and musters regiments of your own roster for free; it disbands when your wars end.">
         <button className="btn sm danger" disabled={!can("crusade") || !atWarWith.length || myHosts.some((a) => a.holy)}
-          onClick={() => go({ type: "zeal", act: "crusade" }, "Crusade proclaimed", "Proclaim a crusade? Then open the new host and use Reinforce to raise its regiments.")}>
-          Proclaim crusade
+          onClick={() => go({ type: "zeal", act: "crusade" }, "War host called", "Call a war host? Then open the new host and use Reinforce to raise its regiments.")}>
+          Call to war
         </button>
-        <span className="dim small">{!atWarWith.length ? "You are at war with no one." : myHosts.some((a) => a.holy) ? "Your holy host is already in the field." : `At war with ${atWarWith.map((x) => x.name).join(", ")}.`}</span>
+        <span className="dim small">{!atWarWith.length ? "You are at war with no one." : myHosts.some((a) => a.holy) ? "Your war host is already in the field." : `At war with ${atWarWith.map((x) => x.name).join(", ")}.`}</span>
       </Row>
     </Modal>
   );

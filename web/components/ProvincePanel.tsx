@@ -95,7 +95,7 @@ function ArmyCard({ a, state, can, gm, act, onOrder, onReinforce, sel, onSelect 
     <div ref={box} className={`army ${sel ? "sel" : ""}`} style={{ borderLeftColor: f?.color }}>
       <div className={`army-head ${onSelect ? "pickable" : ""}`} onClick={onSelect} title={onSelect ? (sel ? "Hide unit cards" : "Show unit cards") : undefined}>
         <b>{a.name}</b>
-        <span className="dim">{f?.name} · {fmt(a.men)} men{a.units ? ` · ${a.units.length}/${ARMY_CAP}` : ""}{a.fort ? " · entrenched" : ""}{a.holy ? " · holy" : ""}</span>
+        <span className="dim">{f?.name} · {fmt(a.men)} men{a.units ? ` · ${a.units.length}/${ARMY_CAP}` : ""}{a.fort ? " · entrenched" : ""}{a.holy ? " · war host" : ""}</span>
       </div>
       {a.order && <div className="order">→ marching to <b>{a.order.to}</b> <span className="dim">via {a.order.path.join(" → ")}</span></div>}
       {can && (
@@ -119,10 +119,14 @@ function ArmyCard({ a, state, can, gm, act, onOrder, onReinforce, sel, onSelect 
               <tr key={i}>
                 <td>{UNITS[k]?.name || k}</td>
                 <td className="dim">T{UNITS[k]?.tier}</td>
-                <td title="Chevrons">{"›".repeat(a.xp?.[i] || 0)}</td>
+                <td title="Chevrons">
+                  {gm && <button className="btn xs" title="Remove a chevron" disabled={!(a.xp?.[i])} onClick={() => act({ type: "gm.setChevrons", army: a.id, index: i, xp: Math.max(0, (a.xp?.[i] || 0) - 1) })}>−</button>}
+                  {"›".repeat(a.xp?.[i] || 0)}
+                  {gm && <button className="btn xs" title="Give a chevron" disabled={(a.xp?.[i] || 0) >= 9} onClick={() => act({ type: "gm.setChevrons", army: a.id, index: i, xp: Math.min(9, (a.xp?.[i] || 0) + 1) })}>+</button>}
+                </td>
                 <td>
-                  {can && <button className="btn xs danger" title={`Disband (refund ${fmt(UNITS[k]?.cost || 0)})`}
-                    onClick={() => confirm(`Disband ${UNITS[k]?.name}? Its recruitment cost is refunded.`) && act({ type: "disband", army: a.id, index: i })}>✕</button>}
+                  {can && <button className="btn xs danger" title={gm ? "Disband (no refund)" : `Disband (refund ${fmt(UNITS[k]?.cost || 0)})`}
+                    onClick={() => confirm(gm ? `Disband ${UNITS[k]?.name}? As GM you give no refund.` : `Disband ${UNITS[k]?.name}? Its recruitment cost is refunded.`) && act({ type: "disband", army: a.id, index: i })}>✕</button>}
                   {can && mates.map((m) => (
                     <button key={m.id} className="btn xs" title={`Transfer to ${m.name}`} onClick={() => act({ type: "transfer", army: a.id, index: i, into: m.id })}>→{m.name.slice(0, 10)}</button>
                   ))}

@@ -13,6 +13,10 @@
     "build": "npm -w web run build",
     "dev": "npm -w web run build && npm -w worker run dev",
     "deploy": "npm -w web run build && npm -w worker run deploy",
-    "e2e": "node scripts/e2e.mjs"
+    "e2e": "node scripts/e2e.mjs",
+    "ui-check": "node scripts/ui-check.mjs"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.65.2"
   }
 }

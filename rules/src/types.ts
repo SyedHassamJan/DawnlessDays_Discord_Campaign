@@ -118,20 +118,20 @@ export type BuildingLevel = [number, number] | [number, number, number];
 
 export type ZealAct = "declareWar" | "raid" | "sabotage" | "bribe" | "entrench" | "crusade";
 export interface ZealRules {
-  /** May players spend Zeal themselves? */
+  /** May players spend Influence themselves? */
   enabled: boolean;
   /** Gained by every realm each season. */
   perSeason: number;
-  /** Extra per Church the realm owns. */
+  /** Extra per Temple the realm owns. */
   perChurch: number;
-  /** Most Zeal a realm can bank (each Synagogue lowers it by 1). */
+  /** Most Influence a realm can bank (each Synagogue lowers it by 1). */
   max: number;
-  /** Zeal lost on top of the war cost when breaking a truce or betraying an ally. */
+  /** Influence lost on top of the war cost when breaking a truce or betraying an ally. */
   infamy: number;
   costs: Record<ZealAct, number>;
-  /** Castas paid on top of the Zeal. */
+  /** Castas paid on top of the Influence. */
   gold: { entrench: number; bribe: number };
-  /** Extra Zeal per season for single realms (may be negative). */
+  /** Extra Influence per season for single realms (may be negative). */
   perRealm: Record<string, number>;
 }
 

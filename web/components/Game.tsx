@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { fac, incomeOf, loadContent, playerFactions, reachableFrom, upkeepOf, type Action, type GameState } from "@tdd/rules";
 import { useCampaign } from "@/lib/useCampaign";
 import { installSounds, play, setSound, soundOn } from "@/lib/sound";
@@ -11,6 +11,7 @@ import LogPanel from "./LogPanel";
 import Workshop from "./Workshop";
 import Timeline from "./Timeline";
 import ZealDialog from "./ZealDialog";
+import SendMoneyDialog from "./SendMoneyDialog";
 import Codex from "./Codex";
 import ArmyBar from "./ArmyBar";
 import RealmLedger from "./RealmLedger";
@@ -39,6 +40,7 @@ export default function Game() {
   const [confirmEnd, setConfirmEnd] = useState(false);
   const [workshop, setWorkshop] = useState(false);
   const [zeal, setZeal] = useState(false);
+  const [sendMoney, setSendMoney] = useState(false);
   const [timeline, setTimeline] = useState(false);
   const [codex, setCodex] = useState(false);
   // Title screen: shown once per browser tab until the visitor enters.
@@ -61,6 +63,20 @@ export default function Game() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Tell a realm at once when another realm sends it money (the chronicle line is private to the two realms).
+  const seenLog = useRef<number | null>(null);
+  useEffect(() => {
+    const top = c.log[0]?.id;
+    if (top === undefined) return;
+    if (seenLog.current !== null && you.role === "player")
+      for (const e of c.log) {
+        if (e.id <= seenLog.current) break;
+        if (e.only === you.faction && e.txt.includes(" sent you ")) toasts.push(`💰 ${e.txt}`);
+      }
+    seenLog.current = Math.max(seenLog.current ?? 0, top);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [c.log]);
+
   const act = useCallback(async (a: Action, ok?: string) => {
     try { await c.act(a); if (ok) toasts.push(ok); return true; }
     catch (e) { toasts.push((e as Error).message, "err"); return false; }
@@ -77,7 +93,14 @@ export default function Game() {
     if (id) play("click"); // the map is a canvas, not a button: sound it here
     if (brush !== null && you.role === "gm" && !history) {
       const p = id && state?.provinces.find((x) => x.id === id);
-      if (p && (p.owner || "") !== brush) act({ type: "gm.editProvince", province: p.id, patch: { owner: brush || null } });
+      if (!p) return;
+      if (brush && p.owner && p.owner !== brush) {
+        // Land held by another realm: first click = occupied (stripes), second click = annexed (solid colour).
+        if (p.occ?.by === brush) act({ type: "gm.claim", province: p.id, faction: brush, mode: "annex" }, `${p.name} annexed`);
+        else act({ type: "gm.claim", province: p.id, faction: brush, mode: "occupy" }, `${p.name} occupied — click again to annex`);
+      } else if (brush && p.owner === brush && p.occ) {
+        act({ type: "gm.claim", province: p.id, faction: null, mode: "clear" }, `Occupation of ${p.name} lifted`);
+      } else if ((p.owner || "") !== brush) act({ type: "gm.editProvince", province: p.id, patch: { owner: brush || null } });
       return;
     }
     if (history) { setSelected(id); if (id) setPanel("province"); return; }
@@ -162,7 +185,8 @@ export default function Game() {
             {emblem(me.id)} <b style={{ color: me.color }}>{me.name}</b>
             <span title="Treasury">◈ {fmt(me.treasury)}</span>
             <span title="Income − upkeep per season" className={income - upkeep < 0 ? "neg" : "pos"}>{income - upkeep >= 0 ? "+" : ""}{fmt(income - upkeep)}</span>
-            <button className="btn sm zeal-btn" title="Spend Zeal" onClick={() => setZeal(true)}>✦ {me.zeal}</button>
+            <button className="btn sm" title="Send castas to another realm" onClick={() => setSendMoney(true)}>💰 Send</button>
+            <button className="btn sm zeal-btn" title="Spend Influence" onClick={() => setZeal(true)}>✦ {me.zeal}</button>
             {state.phase === "orders" && !iAmReady && <button className="btn primary" onClick={() => setConfirmEnd(true)}>End turn</button>}
             {state.phase === "orders" && iAmReady && <span className="badge">Orders sent — waiting for {players.length - ready.length} realm{players.length - ready.length === 1 ? "" : "s"}</span>}
             {state.phase === "review" && <span className="badge">Awaiting GM review</span>}
@@ -196,7 +220,7 @@ export default function Game() {
         </div>
         <button className={`btn sm ${timeline ? "on" : ""}`} onClick={() => (timeline ? closeTimeline() : setTimeline(true))}>⏱ Timeline</button>
         {you.role === "gm" && (
-          <select className={`btn sm brush ${brush !== null ? "on" : ""}`} title="Paint brush: click provinces to give them to a realm" value={brush ?? "__off"}
+          <select className={`btn sm brush ${brush !== null ? "on" : ""}`} title="Paint brush: click a province to give it to a realm. On land another realm holds: click once to occupy (stripes), again to annex" value={brush ?? "__off"}
             onChange={(e) => { setOrdering(null); setBrush(e.target.value === "__off" ? null : e.target.value); }}>
             <option value="__off">🖌 Paint: off</option>
             <option value="">🖌 no one (unclaimed)</option>
@@ -226,7 +250,7 @@ export default function Game() {
           )}
         </MapView>
         {brush !== null && you.role === "gm" && !history && (
-          <div className="banner">Painting: click provinces to give them to <b>{brush ? fac(state, brush)?.name || brush : "no one"}</b>
+          <div className="banner">Painting: click provinces to give them to <b>{brush ? fac(state, brush)?.name || brush : "no one"}</b>{brush ? " — enemy land: 1st click occupies, 2nd annexes" : ""}
             <button className="btn sm" onClick={() => setBrush(null)}>Done</button></div>
         )}
         {history && <div className="banner history">Viewing the past: <b>{history.label}</b> <button className="btn sm" onClick={closeTimeline}>Back to live</button></div>}
@@ -267,6 +291,7 @@ export default function Game() {
           onConfirm={async () => { setConfirmEnd(false); setOrdering(null); await act({ type: "endTurn" }, "Turn ended — orders sent."); }}
         />
       )}
+      {sendMoney && me && <SendMoneyDialog state={state} me={me.id} act={act} onClose={() => setSendMoney(false)} />}
       {zeal && me && <ZealDialog state={state} me={me.id} act={act} onClose={() => setZeal(false)} />}
       {codex && <Codex state={state} you={you} act={act} onClose={() => setCodex(false)} />}
       {workshop && you.role === "gm" && <Workshop c={c} act={act} toast={toasts.push} onClose={() => setWorkshop(false)} />}

@@ -105,6 +105,7 @@ const SHAPES: Record<string, Shape> = {
   upgradeTrade: { province: id, key: id },
   upgradeSettlement: { province: id },
   cancelJob: { province: id, job },
+  sendMoney: { to: id, amount: int(1, 1_000_000_000) },
   endTurn: {},
   zeal: { act: oneOf("declareWar", "raid", "sabotage", "bribe", "entrench", "crusade"), target: opt(id), province: opt(id), army: opt(id) },
   abandonFort: { army: id },
@@ -121,6 +122,7 @@ const SHAPES: Record<string, Shape> = {
     army: id,
     patch: obj({ name: opt(name), faction: opt(id), men: opt(int(0, 1_000_000)), units: opt(unitKeys(0)), xp: opt(arr(int(0, 9), 20)), fort: opt(bool), holy: opt(bool) }),
   },
+  "gm.setChevrons": { army: id, index: int(0, 99), xp: int(0, 9) },
   "gm.editFaction": {
     faction: id,
     patch: obj({

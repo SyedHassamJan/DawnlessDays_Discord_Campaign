@@ -6,7 +6,7 @@ type Log = (txt: string, kind?: LogLine["kind"], only?: string) => void;
 
 export const dateLabel = (s: GameState) => `${s.season} ${s.year}`;
 
-/** Zeal a realm gains when its capital falls (campaign rules: "+2✦, and the GM selects its new capital"). */
+/** Influence a realm gains when its capital falls (campaign rules: "+2✦, and the GM selects its new capital"). */
 export const CAPITAL_LOSS_ZEAL = 2;
 
 /** Whenever a province changes hands: if it was the previous owner's capital, the capital is lost (no seat on the map) until the GM names a new one. */
@@ -118,7 +118,7 @@ export function resolveSeason(s: GameState, log: Log) {
       ev(`The truce between ${k.replace("|", " and ")} has expired`);
     }
   }
-  // Crusade / jihad hosts disband once their realm is at war with no one.
+  // War hosts disband once their realm is at war with no one.
   s.armies = s.armies.filter((a) => {
     if (!a.holy || s.wars.some((w) => w.split("|").includes(a.faction))) return true;
     ev(`${a.name} disbands — ${a.faction} is at war with no one`);

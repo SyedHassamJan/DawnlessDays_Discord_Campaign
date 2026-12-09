@@ -6,3 +6,4 @@ web/out/
 *.log
 data/*.local.*
 *.tsbuildinfo
+scripts/.ui-check/
