@@ -1,6 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import {
-  applyAction, canSeeLog, validateAction, dateLabel, diffState, resolveOrders, viewPatch, viewState,
+  applyAction, canSeeLog, validateAction, dateLabel, diffState, ensureSeas, resolveOrders, viewPatch, viewState,
   type Actor, type ClientMessage, type GameState, type LogEntry, type LogLine, type OnlineUser, type ServerMessage,
 } from "@tdd/rules";
 import type { Env } from "./index";
@@ -47,6 +47,8 @@ export class Campaign extends DurableObject<Env> {
       this.sql.exec(`CREATE TABLE IF NOT EXISTS undo (id INTEGER PRIMARY KEY AUTOINCREMENT, label TEXT, state TEXT)`);
       const row = this.sql.exec<{ v: string }>(`SELECT v FROM kv WHERE k = 'state'`).toArray()[0];
       this.state = row ? JSON.parse(row.v) : null;
+      // Campaigns started before the western seas existed get Ocean 1–4 added once.
+      if (this.state && ensureSeas(this.state)) this.save();
     });
   }
 
@@ -74,6 +76,7 @@ export class Campaign extends DurableObject<Env> {
       if (body.log !== undefined && !Array.isArray(body.log)) return new Response("log must be a list", { status: 400 });
       if (this.state) this.pushUndo("before import");
       this.state = body.state;
+      ensureSeas(this.state);
       this.save();
       if (body.log) {
         this.sql.exec(`DELETE FROM log`);
@@ -97,6 +100,7 @@ export class Campaign extends DurableObject<Env> {
       const restored = (await req.json()) as GameState;
       if (!looksLikeState(restored)) return new Response("Not a campaign state", { status: 400 });
       this.state = restored;
+      ensureSeas(this.state);
       this.save();
       this.appendLog([{ txt: `The GM restored a saved snapshot (${dateLabel(this.state)}).`, kind: "turn" }]);
       this.resyncAll();
@@ -145,6 +149,7 @@ export class Campaign extends DurableObject<Env> {
         if (!row) return this.send(ws, { t: "error", id, message: "Nothing to undo." });
         this.sql.exec(`DELETE FROM undo WHERE id = ?`, row.id);
         this.state = JSON.parse(row.state);
+        ensureSeas(this.state!);
         this.save();
         this.appendLog([{ txt: `The GM undid: ${row.label}`, kind: "" }]);
         this.resyncAll();

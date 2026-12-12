@@ -70,6 +70,7 @@ const rgb = (h: string) => {
 const TIER_COL = [[52, 62, 70], [104, 118, 128], [160, 148, 102], [219, 182, 88], [238, 205, 110]];
 const TERRAIN_COL: Record<string, number[]> = { mountain: [150, 120, 92], hills: [172, 164, 104], plains: [112, 140, 92] };
 const SCENERY = [54, 58, 56];
+const SEA_TINT = [40, 110, 190];
 
 function loadImage(src: string) {
   return new Promise<HTMLImageElement>((ok, fail) => {
@@ -118,10 +119,11 @@ async function buildBase(s: GameState): Promise<Base> {
 function paint(base: Base, s: GameState, mode: MapMode, out: HTMLCanvasElement) {
   const { W, H, provOf, isBorder, terrain, shade } = base, n = W * H;
   const colors = new Map(s.factions.map((f) => [f.id, rgb(f.color)]));
-  const cols = s.provinces.map((p) => !p.playable ? SCENERY
+  const cols = s.provinces.map((p) => p.sea ? SEA_TINT : !p.playable ? SCENERY
     : mode === "settlement" ? TIER_COL[p.tier] || TIER_COL[4]
     : mode === "terrain" ? TERRAIN_COL[p.terrain] || TERRAIN_COL.plains
     : (p.owner && colors.get(p.owner)) || [238, 238, 238]);
+  const isSea = s.provinces.map((p) => !!p.sea);
   const occ = s.provinces.map((p) => (mode === "political" && p.occ ? colors.get(p.occ.by) : undefined));
   const owner = s.provinces.map((p) => (p.playable ? p.owner : "__scenery"));
   const img = new ImageData(W, H), a = img.data, t = terrain.data;
@@ -134,12 +136,16 @@ function paint(base: Base, s: GameState, mode: MapMode, out: HTMLCanvasElement) 
     let c = cols[v];
     const o = occ[v];
     if (o && ((((q % W) + ((q / W) | 0)) >> 4) & 1)) c = o;
-    // Blend the realm colour with the terrain so the land still reads through.
-    a[i] = (c[0] * 0.72 + t[i] * 0.28) * sf;
-    a[i + 1] = (c[1] * 0.72 + t[i + 1] * 0.28) * sf;
-    a[i + 2] = (c[2] * 0.72 + t[i + 2] * 0.28) * sf;
+    // Blend the realm colour with the terrain so the land still reads through (open water barely tinted).
+    const k = isSea[v] ? 0.2 : 0.72;
+    a[i] = (c[0] * k + t[i] * (1 - k)) * sf;
+    a[i + 1] = (c[1] * k + t[i + 1] * (1 - k)) * sf;
+    a[i + 2] = (c[2] * k + t[i + 2] * (1 - k)) * sf;
     a[i + 3] = 255;
-    if (isBorder[q]) {
+    if (isBorder[q] && isSea[v]) {
+      // Sea zone edges: a pale line, since the water is too dark for the usual shadow.
+      a[i] = a[i] * 0.45 + 150 * 0.55; a[i + 1] = a[i + 1] * 0.45 + 200 * 0.55; a[i + 2] = a[i + 2] * 0.45 + 255 * 0.55;
+    } else if (isBorder[q]) {
       const x = q % W;
       const realmEdge = mode === "political" && (
         (x + 1 < W && provOf[q + 1] >= 0 && owner[provOf[q + 1]] !== owner[v]) ||
@@ -324,7 +330,7 @@ export default function MapView({ state, mode, selected, reach, onPick, icons = 
     const iconsShown = icons && (mode === "settlement" || z > 0.3);
     if (iconsShown) {
       const u = Math.max(3, Math.min(9, 5 / z));
-      for (const p of state.provinces) if (p.playable && !capitalIds.has(p.id)) drawSettlement(ctx, p.cx, p.cy - 30 / z, p.tier, u);
+      for (const p of state.provinces) if (p.playable && !p.sea && !capitalIds.has(p.id)) drawSettlement(ctx, p.cx, p.cy - 30 / z, p.tier, u);
     }
     for (const { f, p } of capitals) {
       // Size in screen pixels, smaller when zoomed out so it stays inside the province.

@@ -1,0 +1,75 @@
+[
+ {
+  "n": 1,
+  "hex": "#0000fa",
+  "cx": 461,
+  "cy": 974,
+  "px": 602823,
+  "adj": [
+   "Province_439",
+   "Province_364",
+   "Province_24",
+   "Province_20",
+   "Province_466",
+   "Province_411"
+  ],
+  "seas": [
+   2
+  ]
+ },
+ {
+  "n": 2,
+  "hex": "#0000fb",
+  "cx": 925,
+  "cy": 1546,
+  "px": 676290,
+  "adj": [
+   "Province_3",
+   "Province_411",
+   "Province_389",
+   "Province_340"
+  ],
+  "seas": [
+   1,
+   3
+  ]
+ },
+ {
+  "n": 3,
+  "hex": "#0000fc",
+  "cx": 1352,
+  "cy": 2003,
+  "px": 625931,
+  "adj": [
+   "Province_459",
+   "Province_90",
+   "Province_383",
+   "Province_438",
+   "Province_449",
+   "Province_32",
+   "Province_12",
+   "Province_469",
+   "Province_340"
+  ],
+  "seas": [
+   2,
+   4
+  ]
+ },
+ {
+  "n": 4,
+  "hex": "#0000fd",
+  "cx": 1417,
+  "cy": 2329,
+  "px": 851659,
+  "adj": [
+   "Harondor",
+   "South Ithilien",
+   "Near Harad",
+   "Province_469"
+  ],
+  "seas": [
+   3
+  ]
+ }
+]

@@ -7,7 +7,7 @@ For whoever changes this game next, whether a person or an AI agent. [README.md]
 | Live site | https://tdd-live.crokator0012.workers.dev |
 | Code | https://github.com/SyedHassamJan/DawnlessDays_Discord_Campaign (branch `main`) |
 | Hosting | Cloudflare Workers, free plan: one Worker, one Durable Object (`Campaign`), one D1 database (`tdd`) |
-| Last handoff | 2026-12-07 (realms ledger, per-host badges, unit cards, sliding side panel, sound fixes) |
+| Last handoff | 2026-12-12 (Ocean 1–4 sea zones, recruitment turns by tier; before that: realms ledger, host badges, unit cards, side panel, sounds) |
 
 ---
 
@@ -18,7 +18,7 @@ Run everything from `tdd-live/`. You need Node 22+.
 ```sh
 npm install                  # once, or after pulling
 npm run typecheck            # rules + worker + web
-npm test                     # rules tests (33): run after any change in rules/
+npm test                     # rules tests (40): run after any change in rules/
 npm run dev                  # builds web/ and serves everything on http://127.0.0.1:8787
 npm run ui-check             # second terminal: browser checks against the local server
 npm run deploy               # builds web/ and uploads the Worker + site
@@ -62,6 +62,7 @@ Browser (web/, Next.js static export)          Cloudflare Worker (worker/src/ind
 | Click sounds | `web/lib/sound.ts` |
 | All styles | `web/app/globals.css` (one file; sections are commented) |
 | Login, sessions, passwords, API routes, security headers | `worker/src/index.ts`, `worker/src/auth.ts` |
+| Recruitment delay (T1 = 1 … T4 = 4 seasons) | `recruitTurns` in `economy.ts`; `queueMuster` and `cancelMuster` in `actions.ts`; arrival in `releaseMusters` in `turn.ts`; hidden from other realms in `hideMuster` (`sync.ts`) |
 | Turn engine, undo, deadline alarm, snapshots | `worker/src/campaign.ts` |
 | Security headers of the static site | `web/public/_headers` (keep in step with `SECURITY_HEADERS` in `worker/src/index.ts`) |
 
@@ -90,6 +91,8 @@ Browser (web/, Next.js static export)          Cloudflare Worker (worker/src/ind
 - **Windows / PowerShell:**
   - Commit messages: `git commit -F - @'…'@` does **not** work in PowerShell. Write the message to a file and use `git commit -F file.txt`.
   - Start the dev server from `tdd-live/` (`npm run dev`) or from `tdd-live/worker/`. Run anywhere else, wrangler finds no config and exits.
+- **Recruits are not instant.** A player's `recruit` / `reinforce` pays at once and adds a `Muster` to `Province.muster` (optional field, so old saves load). Turn T + tier = the season it arrives, in `resolveSeason`. The GM (`gm.createArmy`) and crusade hosts stay instant. Tier 5 trains for 4. If the province changed hands, the cost is refunded; if the target host moved or is full, a new host forms.
+- **Ocean 1–4 are real provinces** (`sea: true`, ids `Ocean_1`…`Ocean_4`, colours `#0000fa`–`#0000fd` in `map.png`). `ensureSeas` (`rules/src/seas.ts`) adds them to any campaign state on load, import, restore and undo, so a live game needs no re-seed. To redraw the zones, edit the lines in `scripts/add_seas.py` and run `python scripts/add_seas.py` (rewrites `map.png` and `rules/data/seas.json`). Code that loops over provinces must skip `p.sea` where it means land (settlement icons, capital fallback); claims and ownership are refused in `actions.ts`.
 - **Units have no attack or defence numbers.** The Codex data has tier, class, men, cost, upkeep, mounted and missile only. The hover box shows those.
 
 ## 5. Rules that must not be broken

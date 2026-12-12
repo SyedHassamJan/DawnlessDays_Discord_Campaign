@@ -1,6 +1,6 @@
 "use client";
 import { useMemo, useState } from "react";
-import { ALL_ROSTERS, ARMY_CAP, CODEX, UNITS, UNIT_CLASSES, barracksLevel, canServe, rosterNames, unitsCost, upkeepPaid, type Action, type GameState } from "@tdd/rules";
+import { ALL_ROSTERS, ARMY_CAP, CODEX, UNITS, UNIT_CLASSES, barracksLevel, canServe, recruitTurns, rosterNames, unitsCost, upkeepPaid, type Action, type GameState } from "@tdd/rules";
 import { fmt, Modal } from "./ui";
 
 type You = { role: "gm" | "player" | "spectator"; faction?: string };
@@ -80,7 +80,7 @@ export default function Codex({ state: s, you, act, onClose, start }: {
     if (!where) return;
     const ok = gm
       ? await act({ type: "gm.createArmy", faction: realm, at: where, units: plan }, `Host raised at ${where}`)
-      : await act({ type: "recruit", at: where, units: plan }, "Host mustered");
+      : await act({ type: "recruit", at: where, units: plan }, `Training begun — ready in ${recruitTurns(plan)} season${recruitTurns(plan) === 1 ? "" : "s"}`);
     if (ok) { setPlan([]); onClose(); }
   };
 

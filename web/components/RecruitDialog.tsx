@@ -1,6 +1,6 @@
 "use client";
 import { useMemo, useState } from "react";
-import { ARMY_CAP, CODEX, barracksLevel, canServe, fac, prov, unitsCost, upkeepPaid, type Action, type Army, type GameState } from "@tdd/rules";
+import { ARMY_CAP, CODEX, barracksLevel, canServe, fac, prov, recruitTurns, unitsCost, upkeepPaid, type Action, type Army, type GameState } from "@tdd/rules";
 import { fmt, Modal } from "./ui";
 
 /** Pick regiments for a new host at `at`, or to reinforce `army`. The server re-checks everything. */
@@ -26,10 +26,12 @@ export default function RecruitDialog({ state, at, army, gm, act, onClose }: {
   const cost = army?.holy ? 0 : unitsCost(picked);
   const count = (k: string) => picked.filter((x) => x === k).length;
 
+  const instant = gm || !!army?.holy;
+  const wait = picked.length ? recruitTurns(picked) : 0;
   const submit = async () => {
     const ok = army
-      ? await act({ type: "reinforce", army: army.id, units: picked }, `${army.name} reinforced`)
-      : await act({ type: "recruit", at, units: picked }, "Host mustered");
+      ? await act({ type: "reinforce", army: army.id, units: picked }, gm || army.holy ? `${army.name} reinforced` : `Training begun — ready in ${wait} season${wait === 1 ? "" : "s"}`)
+      : await act({ type: "recruit", at, units: picked }, gm ? "Host mustered" : `Training begun — ready in ${wait} season${wait === 1 ? "" : "s"}`);
     if (ok) onClose();
   };
 
@@ -43,13 +45,13 @@ export default function RecruitDialog({ state, at, army, gm, act, onClose }: {
       </div>
       <div className="recruit">
         <table className="units">
-          <thead><tr><th>Unit</th><th>Tier</th><th>Men</th><th>Cost</th><th>Upkeep</th><th /></tr></thead>
+          <thead><tr><th>Unit</th><th>Tier</th>{!instant && <th>Trains</th>}<th>Men</th><th>Cost</th><th>Upkeep</th><th /></tr></thead>
           <tbody>
             {units.map((u) => (
               <tr key={u.key} className={canServe(u, fid) ? "" : "foreign"}>
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <td>{u.img && <img className="unit-img" src={u.img} alt="" loading="lazy" />}{u.name}{u.mounted ? " 🐎" : ""}{u.missile ? " 🏹" : ""}{u.general ? <span className="pill human">general</span> : null}{u.recruitable === false ? <span className="pill ai">GM only</span> : null}</td>
-                <td>{u.tier}</td><td>{u.men}</td><td>{fmt(u.cost)}</td><td>{fmt(u.upkeep * upkeepPaid())}</td>
+                <td>{u.tier}</td>{!instant && <td>{recruitTurns([u.key])} {recruitTurns([u.key]) === 1 ? "season" : "seasons"}</td>}<td>{u.men}</td><td>{fmt(u.cost)}</td><td>{fmt(u.upkeep * upkeepPaid())}</td>
                 <td className="nowrap">
                   {count(u.key) > 0 && <button className="btn xs" onClick={() => { const i = picked.lastIndexOf(u.key); setPicked(picked.filter((_, j) => j !== i)); }}>−</button>}
                   {count(u.key) > 0 && <b> {count(u.key)} </b>}
@@ -61,9 +63,9 @@ export default function RecruitDialog({ state, at, army, gm, act, onClose }: {
         </table>
       </div>
       <div className="row end">
-        <span>{picked.length}/{room} regiments · <b className={cost > f.treasury ? "neg" : ""}>{fmt(cost)}</b> castas</span>
+        <span>{picked.length}/{room} regiments · <b className={cost > f.treasury ? "neg" : ""}>{fmt(cost)}</b> castas{!instant && wait > 0 ? <> · ready in <b>{wait}</b> season{wait === 1 ? "" : "s"}</> : null}</span>
         <button className="btn ghost" onClick={onClose}>Cancel</button>
-        <button className="btn primary" disabled={!picked.length || cost > f.treasury} onClick={submit}>⚔ {army ? "Reinforce" : "Muster"}</button>
+        <button className="btn primary" disabled={!picked.length || cost > f.treasury} onClick={submit}>⚔ {army ? "Reinforce" : "Muster"}{instant ? "" : " (train)"}</button>
       </div>
     </Modal>
   );

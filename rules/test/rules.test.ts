@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import initial from "../../data/initial-state.json";
 import {
-  applyAction, applyPatch, army, diffState, fac, playerFactions, prov, reachableFrom, viewPatch, viewState, UNITS,
+  applyAction, applyPatch, army, ensureSeas, diffState, fac, playerFactions, prov, reachableFrom, viewPatch, viewState, UNITS,
   type Actor, type GameState,
 } from "../src";
 
@@ -90,11 +90,68 @@ describe("recruitment and building", () => {
     const f = fac(s, p.owner)!;
     const unit = s.armies.find((a) => a.faction === f.id)?.units?.find((k) => UNITS[k].tier === 1)
       || Object.values(UNITS).find((u) => u.tier === 1 && u.cost <= f.treasury)!.key;
-    const t0 = f.treasury;
+    const t0 = f.treasury, hosts = s.armies.length;
     const r = applyAction(s, as(f.id), { type: "recruit", at: p.id, units: [unit] });
     expect(r.ok, r.error).toBe(true);
     expect(fac(s, f.id)!.treasury).toBe(t0 - UNITS[unit].cost);
-    expect(s.armies.at(-1)!.at).toBe(p.id);
+    // Tier 1 trains for one season: no host yet, a muster in the province.
+    expect(s.armies).toHaveLength(hosts);
+    expect(prov(s, p.id)!.muster).toHaveLength(1);
+  });
+
+  it("trains for as many seasons as the unit's tier, then joins a host", () => {
+    const s = fresh();
+    const p = s.provinces.find((q) => q.owner && q.bld.includes("barracks") && !q.occ && (q.bldLevel.barracks || 1) >= 4)
+      ?? s.provinces.find((q) => q.owner && q.bld.includes("barracks") && !q.occ)!;
+    const f = fac(s, p.owner)!;
+    f.treasury = 1_000_000;
+    p.bldLevel.barracks = 4;
+    const roster = (tier: number) => Object.values(UNITS).find((u) => u.tier === tier && u.recruitable !== false && !u.general)!.key;
+    const t1 = roster(1), t3 = roster(3);
+    const hosts = s.armies.length;
+    expect(applyAction(s, as(f.id), { type: "recruit", at: p.id, units: [t1, t3], name: "Slow host" }).ok).toBe(true);
+    const m = prov(s, p.id)!.muster![0];
+    expect(m.due).toBe(s.turn + 3);
+    expect(s.armies).toHaveLength(hosts);
+    // Other realms see no muster; the owner and the GM do.
+    const other = s.factions.find((x) => x.id !== f.id)!.id;
+    expect(viewState(s, as(other)).provinces.find((q) => q.id === p.id)!.muster).toBeUndefined();
+    expect(viewState(s, as(f.id)).provinces.find((q) => q.id === p.id)!.muster).toHaveLength(1);
+    expect(viewState(s, gm).provinces.find((q) => q.id === p.id)!.muster).toHaveLength(1);
+    const season = () => { applyAction(s, gm, { type: "gm.resolveOrders" }); expect(applyAction(s, gm, { type: "gm.approveTurn" }).ok).toBe(true); };
+    season(); season();
+    expect(s.armies).toHaveLength(hosts);
+    expect(prov(s, p.id)!.muster).toHaveLength(1);
+    season();
+    expect(prov(s, p.id)!.muster).toBeUndefined();
+    const born = s.armies.find((a) => a.name === "Slow host")!;
+    expect(born.units).toEqual([t1, t3]);
+    expect(born.at).toBe(p.id);
+  });
+
+  it("refunds cancelled training and training whose Barracks was lost; the GM musters at once", () => {
+    const s = fresh();
+    const p = s.provinces.find((q) => q.owner && q.bld.includes("barracks") && !q.occ && fac(s, q.owner)!.treasury > 3000)!;
+    const f = fac(s, p.owner)!;
+    const unit = Object.values(UNITS).find((u) => u.tier === 1 && u.cost <= f.treasury)!.key;
+    const t0 = f.treasury;
+    applyAction(s, as(f.id), { type: "recruit", at: p.id, units: [unit] });
+    const id = prov(s, p.id)!.muster![0].id;
+    const other = s.factions.find((x) => x.id !== f.id)!.id;
+    expect(applyAction(s, as(other), { type: "cancelMuster", province: p.id, muster: id }).ok).toBe(false);
+    expect(applyAction(s, as(f.id), { type: "cancelMuster", province: p.id, muster: id }).ok).toBe(true);
+    expect(fac(s, f.id)!.treasury).toBe(t0);
+    // lost Barracks: refund on arrival
+    applyAction(s, as(f.id), { type: "recruit", at: p.id, units: [unit] });
+    p.owner = other;
+    applyAction(s, gm, { type: "gm.resolveOrders" });
+    applyAction(s, gm, { type: "gm.approveTurn" });
+    expect(fac(s, f.id)!.treasury).toBeGreaterThanOrEqual(t0 - UNITS[unit].cost);
+    expect(prov(s, p.id)!.muster).toBeUndefined();
+    // GM: instant
+    const n0 = s.armies.length;
+    expect(applyAction(s, gm, { type: "gm.createArmy", faction: other, at: p.id, units: [unit] }).ok).toBe(true);
+    expect(s.armies).toHaveLength(n0 + 1);
   });
 
   it("refuses recruitment without a Barracks or money", () => {
@@ -207,5 +264,43 @@ describe("refunds, chevrons, sending money", () => {
     expect(applyAction(s, as(x), { type: "sendMoney", to: x, amount: 1 }).ok).toBe(false);
     expect(applyAction(s, as(x), { type: "sendMoney", to: y, amount: -5 }).ok).toBe(false);
     expect(applyAction(s, gm, { type: "sendMoney", to: y, amount: 1 }).ok).toBe(false);
+  });
+});
+
+describe("western seas", () => {
+  it("adds Ocean 1-4 once, linked both ways to the coast", () => {
+    const s = fresh();
+    expect(ensureSeas(s)).toBe(true);
+    expect(ensureSeas(s)).toBe(false);
+    const seas = s.provinces.filter((p) => p.sea);
+    expect(seas.map((p) => p.name)).toEqual(["Ocean 1", "Ocean 2", "Ocean 3", "Ocean 4"]);
+    const ids = new Set(s.provinces.map((p) => p.id));
+    for (const o of seas) {
+      expect(o.adj.length).toBeGreaterThan(1);
+      for (const a of o.adj) { expect(ids.has(a)).toBe(true); expect(prov(s, a)!.adj).toContain(o.id); }
+    }
+    expect(new Set(s.provinces.map((p) => p.hex)).size).toBe(s.provinces.length);
+  });
+
+  it("lets a host sail into the sea and on to the next zone; nobody can claim or build on water", () => {
+    const s = fresh();
+    ensureSeas(s);
+    const o1 = prov(s, "Ocean_1")!;
+    const coast = o1.adj.map((id) => prov(s, id)!).find((p) => !p.sea && s.armies.some((a) => a.at === p.id && a.faction === p.owner));
+    if (coast) {
+      const a = s.armies.find((x) => x.at === coast.id && x.faction === coast.owner)!;
+      const r = applyAction(s, as(a.faction), { type: "setOrder", army: a.id, to: o1.id });
+      expect(r.ok, r.error).toBe(true);
+    }
+    const reach = reachableFrom(s, o1.id, 3, "Gondor");
+    expect(reach.dist["Ocean_2"]).toBe(1);
+    expect(reach.dist["Ocean_3"]).toBe(2);
+    expect(applyAction(s, gm, { type: "gm.claim", province: o1.id, faction: "Gondor", mode: "annex" }).error).toMatch(/water/);
+    expect(applyAction(s, gm, { type: "gm.editProvince", province: o1.id, patch: { owner: "Gondor" } }).error).toMatch(/water/);
+    // a host standing at sea resolves like any other
+    const a0 = s.armies[0]; a0.at = o1.id;
+    applyAction(s, gm, { type: "gm.resolveOrders" });
+    expect(applyAction(s, gm, { type: "gm.approveTurn" }).ok).toBe(true);
+    expect(army(s, a0.id)!.at).toBe(o1.id);
   });
 });

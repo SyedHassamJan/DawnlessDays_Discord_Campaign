@@ -101,3 +101,7 @@ export function hostCap(s: GameState, fid: string) {
   const ps = s.provinces.filter((p) => p.playable && p.owner === fid);
   return Math.min(1 + Math.floor(ps.length / 4), 1 + ps.filter((p) => barracksLevel(p)).length);
 }
+
+/** Seasons a batch of regiments needs to train: Tier 1 = 1 … Tier 4 = 4 (a batch is ready when its slowest regiment is). */
+export const recruitTurns = (keys: string[]) =>
+  Math.max(1, ...keys.map((k) => Math.min(4, Math.max(1, UNITS[k]?.tier || 1))));

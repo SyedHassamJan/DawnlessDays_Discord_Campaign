@@ -3,7 +3,7 @@ import {
   RATES, isBaseBuilding, isBaseUnit, loadContent,
 } from "./data";
 import {
-  army, atWar, barracksLevel, canServe, fac, forgeRank, holdout, isAllied, pairKey, playerFactions, prov, syncMen, tradeLevel, unitsCost, zealCap,
+  army, atWar, barracksLevel, canServe, fac, forgeRank, holdout, isAllied, pairKey, playerFactions, prov, recruitTurns, syncMen, tradeLevel, unitsCost, zealCap,
 } from "./economy";
 import { pathTo, reachableFrom } from "./movement";
 import { loseCapitalIfNeeded, resolveOrders, resolveSeason } from "./turn";
@@ -16,6 +16,7 @@ export type PlayerAction =
   | { type: "clearOrder"; army: string }
   | { type: "recruit"; at: string; units: string[]; name?: string }
   | { type: "reinforce"; army: string; units: string[] }
+  | { type: "cancelMuster"; province: string; muster: number }
   | { type: "disband"; army: string; index: number }
   | { type: "transfer"; army: string; index: number; into: string }
   | { type: "merge"; army: string; into: string }
@@ -133,6 +134,13 @@ const foreignNote = (keys: string[], fid: string) => {
   const foreign = keys.filter((k) => !canServe(UNITS[k], fid)).length;
   return foreign ? ` — ${foreign} regiment${foreign === 1 ? "" : "s"} from another roster, GM's call` : "";
 };
+/** Put paid-for regiments in training at p. They arrive when turn `due` opens (see releaseMusters). */
+function queueMuster(s: GameState, p: Province, faction: string, units: string[], xp: number, cost: number, to: { army?: string; name?: string }) {
+  const m = { id: s.nextMusterId ?? 1, faction, units: units.slice(), xp: units.map(() => xp), due: s.turn + recruitTurns(units), cost, ...to };
+  s.nextMusterId = m.id + 1;
+  (p.muster ||= []).push(m);
+  return m;
+}
 function dropIfEmpty(s: GameState, a: Army) {
   if (a.units && !a.units.length) s.armies = s.armies.filter((x) => x !== a);
 }
@@ -186,6 +194,12 @@ function playerAction(s: GameState, actor: Actor, act: PlayerAction, L: Log) {
       const cost = unitsCost(act.units);
       pay(f, cost);
       const xp = forgeRank(p);
+      if (!gm) {
+        // Players' regiments train for their tier in seasons (T1 = 1 … T4 = 4); the GM musters at once.
+        const m = queueMuster(s, p, fid, act.units, xp, cost, { name: (act.name || "").trim().slice(0, 60) || `Host of ${p.id}` });
+        L(`${f.name} began training ${act.units.length} regiment${act.units.length === 1 ? "" : "s"} at ${p.id} (${n(cost)} castas) — ready in ${m.due - s.turn} season${m.due - s.turn === 1 ? "" : "s"}${foreignNote(act.units, fid)}`, "", fid);
+        return;
+      }
       const a = newArmy(s, { name: (act.name || "").trim().slice(0, 60) || `Host of ${p.id}`, faction: fid, at: p.id, units: act.units.slice(), xp: act.units.map(() => xp), holy: false });
       L(`${f.name} mustered ${a.name} at ${p.id} (${act.units.length} regiments · ${n(cost)} castas)${foreignNote(act.units, fid)}`);
       return;
@@ -209,10 +223,24 @@ function playerAction(s: GameState, actor: Actor, act: PlayerAction, L: Log) {
       const cost = a.holy ? 0 : unitsCost(act.units);
       pay(f, cost);
       const xp = forgeRank(p);
+      if (!gm && !a.holy) {
+        const m = queueMuster(s, p, a.faction, act.units, xp, cost, { army: a.id });
+        L(`${f.name} began training ${act.units.length} regiment${act.units.length === 1 ? "" : "s"} at ${a.at} for ${a.name} (${n(cost)} castas) — ready in ${m.due - s.turn} season${m.due - s.turn === 1 ? "" : "s"}${foreignNote(act.units, a.faction)}`, "", a.faction);
+        return;
+      }
       a.units!.push(...act.units);
       a.xp = [...(a.xp || []), ...act.units.map(() => xp)];
       syncMen(a);
       L(`${f.name} reinforced ${a.name} at ${a.at} (+${act.units.length} · ${n(cost)} castas)${foreignNote(act.units, a.faction)}`);
+      return;
+    }
+    case "cancelMuster": {
+      const p = mustProv(s, act.province);
+      const m = p.muster?.find((x) => x.id === act.muster) || fail("Those regiments are no longer in training.");
+      const f = actFor(m!.faction);
+      p.muster = p.muster!.filter((x) => x !== m);
+      f.treasury += m!.cost;
+      L(`${f.name} called off training at ${p.id} (${n(m!.cost)} castas refunded)`, "", f.id);
       return;
     }
     case "disband": {
@@ -608,6 +636,7 @@ function gmAction(s: GameState, act: GmAction, L: Log) {
     case "gm.editProvince": {
       const p = mustProv(s, act.province);
       const patch = act.patch;
+      if (p.sea && (patch.owner || patch.bld?.length || patch.tier)) fail("Open water cannot be owned or built on.");
       if (patch.owner !== undefined && patch.owner !== p.owner) {
         if (patch.owner) mustFac(s, patch.owner);
         loseCapitalIfNeeded(s, p.owner, patch.owner, p.id, L);
@@ -678,6 +707,7 @@ function gmAction(s: GameState, act: GmAction, L: Log) {
     }
     case "gm.claim": {
       const p = mustProv(s, act.province);
+      if (p.sea && act.mode !== "clear") fail("Open water cannot be claimed.");
       if (act.mode === "clear" || !act.faction) { p.occ = null; L(`Occupation of ${p.id} lifted`); return; }
       mustFac(s, act.faction);
       if (act.mode === "occupy") {
@@ -855,7 +885,7 @@ function zealAction(s: GameState, act: Extract<PlayerAction, { type: "zeal" }>, 
       if (!s.wars.some((w) => w.split("|").includes(f.id))) fail("A war host needs a war: declare one first.");
       if (s.armies.some((x) => x.faction === f.id && x.holy)) fail(`${f.name} already has a war host in the field.`);
       const free = (p?: Province) => !!p && p.owner === f.id && !p.occ && !p.siege;
-      const at = (free(prov(s, f.capital || "")) ? f.capital : null) || s.provinces.find((p) => free(p) && p.playable)?.id || s.provinces.find((p) => p.owner === f.id && !p.occ)?.id;
+      const at = (free(prov(s, f.capital || "")) ? f.capital : null) || s.provinces.find((p) => free(p) && p.playable && !p.sea)?.id || s.provinces.find((p) => p.owner === f.id && !p.occ)?.id;
       if (!at) fail(`${f.name} holds no land to gather the faithful.`);
       spend(f, `a war host is called`);
       newArmy(s, { name: `War host of ${f.name}`, faction: f.id, at: at!, units: [], xp: [], holy: true });

@@ -22,6 +22,20 @@ export interface Job {
   turn: number;
 }
 
+/** Regiments paid for and in training at a Barracks. They join a host when the season counter reaches `due`. */
+export interface Muster {
+  id: number;
+  faction: string;
+  units: string[];
+  xp: number[];
+  /** Turn number at which they arrive (ordered on turn T, tier N: arrive when turn T+N opens). */
+  due: number;
+  cost: number;
+  /** Host to reinforce on arrival; absent = they form a new host called `name`. */
+  army?: string;
+  name?: string;
+}
+
 export interface Province {
   id: string;
   name: string;
@@ -43,12 +57,16 @@ export interface Province {
   /** Buildings the GM has unlocked here, and for which realm. */
   available: { key: string; for: string | null }[];
   queue: Job[];
+  /** Regiments in training here (optional: older saves have none). Only the owning realm and the GM see them. */
+  muster?: Muster[];
   upg: { toTier: number; payer: string; cost: number } | null;
   /** sab = turn in which the defender last sabotaged this siege (once per season). */
   siege: { by: string; turns: number; sab?: number } | null;
   occ: { by: string } | null;
   raid: { by: string } | null;
   expelled?: boolean;
+  /** Open water (Ocean 1–4): hosts may enter it like any province, but nobody can own, build in or claim it. */
+  sea?: boolean;
 }
 
 export interface Order {
@@ -103,6 +121,7 @@ export interface GameState {
   allies: string[];
   truces: Record<string, number>;
   nextArmyId: number;
+  nextMusterId?: number;
   /** The GM's additions and edits to units, rosters, buildings, emblems and economy numbers. */
   content?: Content;
 }

@@ -1,4 +1,5 @@
-import { atWar, fac, incomeOf, prov, upkeepOf, zealCap, zealGain } from "./economy";
+import { atWar, fac, incomeOf, prov, syncMen, upkeepOf, zealCap, zealGain } from "./economy";
+import { ARMY_CAP } from "./data";
 import { loadContent } from "./data";
 import { SEASONS, type Contest, type GameState, type LogLine } from "./types";
 
@@ -70,6 +71,37 @@ export function resolveOrders(s: GameState, log: Log) {
   log(`All orders are in for ${dateLabel(s)} — hosts have marched. Awaiting the GM.`, "turn");
 }
 
+/** Regiments whose training is done join their host (or form a new one). Their realm is told; a lost province refunds them. */
+function releaseMusters(s: GameState, ev: (txt: string, kind?: LogLine["kind"]) => void) {
+  for (const p of s.provinces) {
+    if (!p.muster?.length) continue;
+    const ready = p.muster.filter((m) => m.due <= s.turn);
+    if (!ready.length) continue;
+    p.muster = p.muster.filter((m) => m.due > s.turn);
+    for (const m of ready) {
+      const f = fac(s, m.faction);
+      if (!f) continue;
+      if (p.owner !== m.faction) {
+        f.treasury += m.cost;
+        ev(`${f.name}'s regiments at ${p.id} were never mustered — the Barracks is lost. ${m.cost.toLocaleString("en")} castas refunded.`);
+        continue;
+      }
+      let a = m.army ? s.armies.find((x) => x.id === m.army && x.faction === m.faction && x.at === p.id && x.units) : undefined;
+      if (a && a.units!.length + m.units.length > ARMY_CAP) a = undefined;
+      if (a) {
+        a.units!.push(...m.units);
+        a.xp = [...(a.xp || []), ...m.xp];
+      } else {
+        a = { id: "a" + s.nextArmyId++, name: m.name || `Host of ${p.id}`, faction: m.faction, at: p.id, units: m.units.slice(), xp: m.xp.slice(), men: 0, fort: false, holy: false, order: null };
+        s.armies.push(a);
+      }
+      syncMen(a);
+      ev(`${f.name}: ${m.units.length} regiment${m.units.length === 1 ? "" : "s"} finished training at ${p.id} and joined ${a.name}`);
+    }
+    if (!p.muster.length) delete p.muster;
+  }
+}
+
 /** Review phase → next season: occupations annex, sieges tick, income and upkeep, zeal, truces, clock. */
 export function resolveSeason(s: GameState, log: Log) {
   loadContent(s.content);
@@ -131,6 +163,7 @@ export function resolveSeason(s: GameState, log: Log) {
   s.phase = "orders";
   s.ready = [];
   s.contested = [];
+  releaseMusters(s, ev);
   log(`${dateLabel(s)} opens — all realms may give orders.`, "turn");
   for (const [txt, kind] of events) log(txt, kind);
 }

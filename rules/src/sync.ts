@@ -53,12 +53,23 @@ export function applyPatch(s: GameState, p: Patch): GameState {
 const canSeeOrders = (viewer: Actor, a: Army) => viewer.role === "gm" || (viewer.role === "player" && viewer.faction === a.faction);
 const hideOrder = (viewer: Actor) => (a: Army): Army => (a.order && !canSeeOrders(viewer, a) ? { ...a, order: null } : a);
 
+/** Regiments in training are a realm's secret: other realms see no muster at all. */
+const hideMuster = (viewer: Actor) => (p: Province): Province => {
+  if (!p.muster?.length || viewer.role === "gm") return p;
+  const mine = viewer.role === "player" ? p.muster.filter((m) => m.faction === viewer.faction) : [];
+  if (mine.length === p.muster.length) return p;
+  const { muster: _hidden, ...rest } = p;
+  return mine.length ? { ...rest, muster: mine } : rest;
+};
+
 export function viewState(s: GameState, viewer: Actor): GameState {
-  return { ...s, armies: s.armies.map(hideOrder(viewer)) };
+  return { ...s, armies: s.armies.map(hideOrder(viewer)), provinces: s.provinces.map(hideMuster(viewer)) };
 }
 
 export function viewPatch(p: Patch, viewer: Actor): Patch {
-  return p.armies ? { ...p, armies: p.armies.map(hideOrder(viewer)) } : p;
+  const out = p.armies ? { ...p, armies: p.armies.map(hideOrder(viewer)) } : { ...p };
+  if (p.provinces) out.provinces = p.provinces.map(hideMuster(viewer));
+  return out;
 }
 
 export const canSeeLog = (viewer: Actor, e: Pick<LogEntry, "only">) =>

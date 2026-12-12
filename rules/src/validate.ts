@@ -95,6 +95,7 @@ const SHAPES: Record<string, Shape> = {
   clearOrder: { army: id },
   recruit: { at: id, units: unitKeys(1), name: opt(name) },
   reinforce: { army: id, units: unitKeys(1) },
+  cancelMuster: { province: id, muster: int(0, 1_000_000_000) },
   disband: { army: id, index: int(0, 99) },
   transfer: { army: id, index: int(0, 99), into: id },
   merge: { army: id, into: id },

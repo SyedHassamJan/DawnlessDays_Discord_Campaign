@@ -41,17 +41,17 @@ export default function ProvincePanel({ state, you, id, act, onOrder, armySel, o
         {owner && emblem(owner.id, 34)}
         <div>
           <h2>{p.name}{owner?.capital === p.id && <span className="cap-star" title={`Capital of ${owner.name}`}> ★</span>}</h2>
-          <div className="dim">{p.id} · {TIER_NAMES[p.tier]} · {p.terrain} · move {p.move}</div>
+          <div className="dim">{p.sea ? `Open water · move ${p.move} · hosts may sail here` : `${p.id} · ${TIER_NAMES[p.tier]} · ${p.terrain} · move ${p.move}`}</div>
         </div>
       </div>
-      <dl className="kv">
+      {!p.sea && <dl className="kv">
         <dt>Held by</dt><dd style={{ color: owner?.color }}>{owner?.name || "Unclaimed"}{owner?.capital === p.id ? " · capital" : ""}</dd>
         <dt>Revenue</dt><dd>{fmt(p.value + tradeIncome(p))} / season</dd>
         <dt>Garrison</dt><dd>{fmt(p.garrison)}</dd>
         {p.occ && <><dt>Occupied</dt><dd>by {p.occ.by} — annexes at season end</dd></>}
         {p.siege && <><dt>Siege</dt><dd>{p.siege.by} · {p.siege.turns} season(s) left</dd></>}
         {p.raid && <><dt>Raid</dt><dd>{p.raid.by} takes next season&apos;s revenue</dd></>}
-      </dl>
+      </dl>}
       {contest && <div className="alert">⚔ {contest.kind === "meet" ? "Hostile hosts meet here" : contest.kind === "crossed" ? "Hosts crossed paths" : "Invasion"}: {contest.factions.join(" vs ")}</div>}
 
       <h3>Hosts</h3>
@@ -64,10 +64,11 @@ export default function ProvincePanel({ state, you, id, act, onOrder, armySel, o
         <button className="btn block" onClick={() => setRecruit({ at: p.id })}>⚔ Muster a new host here</button>
       )}
 
-      <h3>Works</h3>
-      <Works state={state} pid={p.id} can={can} gm={gm} act={act} />
+      {!p.sea && <><h3>Works</h3>
+      <Works state={state} pid={p.id} can={can} gm={gm} act={act} /></>}
 
-      {gm && <GmProvince state={state} pid={p.id} act={act} onRaise={() => setRaise(true)} />}
+      {gm && p.sea && <button className="btn block" onClick={() => setRaise(true)}>GM: raise a host here</button>}
+      {gm && !p.sea && <GmProvince state={state} pid={p.id} act={act} onRaise={() => setRaise(true)} />}
       {raise && <Codex state={state} you={you} act={act} onClose={() => setRaise(false)} start={{ realm: p.owner || undefined, where: p.id }} />}
       {recruit && <RecruitDialog state={state} at={recruit.at} army={recruit.army} gm={gm} act={act} onClose={() => setRecruit(null)} />}
     </div>
@@ -173,6 +174,13 @@ function Works({ state, pid, can, gm, act }: { state: GameState; pid: string; ca
           Upgrade to {SETTLEMENT_UPGRADE[p.tier + 1].n} · {fmt(SETTLEMENT_UPGRADE[p.tier + 1].cost)}
         </button>
       )}
+      {!!p.muster?.length && <h4>In training</h4>}
+      {p.muster?.map((m) => (
+        <div className="work queued" key={`m${m.id}`}>
+          <span>{m.units.length} regiment{m.units.length === 1 ? "" : "s"} <span className="dim">· {m.faction} · {m.army ? "reinforcing a host" : m.name} · arrives in {Math.max(0, m.due - state.turn)} season{m.due - state.turn === 1 ? "" : "s"}</span></span>
+          {(gm || can(m.faction)) && <button className="btn xs" onClick={() => act({ type: "cancelMuster", province: pid, muster: m.id }, "Training called off, castas refunded")}>Cancel</button>}
+        </div>
+      ))}
       {(p.queue.length > 0 || p.upg) && <h4>Under construction</h4>}
       {p.upg && (
         <div className="work queued">
