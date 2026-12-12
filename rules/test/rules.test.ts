@@ -268,12 +268,12 @@ describe("refunds, chevrons, sending money", () => {
 });
 
 describe("western seas", () => {
-  it("adds Ocean 1-4 once, linked both ways to the coast", () => {
+  it("adds Ocean 1-5 once, linked both ways to the coast", () => {
     const s = fresh();
     expect(ensureSeas(s)).toBe(true);
     expect(ensureSeas(s)).toBe(false);
     const seas = s.provinces.filter((p) => p.sea);
-    expect(seas.map((p) => p.name)).toEqual(["Ocean 1", "Ocean 2", "Ocean 3", "Ocean 4"]);
+    expect(seas.map((p) => p.name)).toEqual(["Ocean 1", "Ocean 2", "Ocean 3", "Ocean 4", "Ocean 5"]);
     const ids = new Set(s.provinces.map((p) => p.id));
     for (const o of seas) {
       expect(o.adj.length).toBeGreaterThan(1);
@@ -286,6 +286,7 @@ describe("western seas", () => {
     const s = fresh();
     ensureSeas(s);
     const o1 = prov(s, "Ocean_1")!;
+    expect(o1.adj).toContain("Ocean_5");
     const coast = o1.adj.map((id) => prov(s, id)!).find((p) => !p.sea && s.armies.some((a) => a.at === p.id && a.faction === p.owner));
     if (coast) {
       const a = s.armies.find((x) => x.at === coast.id && x.faction === coast.owner)!;

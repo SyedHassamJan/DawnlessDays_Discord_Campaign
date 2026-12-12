@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Paint the four western sea zones (Ocean 1-4) into map.png and write rules/data/seas.json.
+"""Paint the five western and northern sea zones (Ocean 1-5) into map.png and write rules/data/seas.json.
 
 Zones are the sea between hand-drawn lines (screenshot coordinates of the GM's sketch, S = 3.84 map px
 per screenshot px, origin (0, 52)). Each zone gets its own colour in map.png, a province record, and
@@ -20,7 +20,8 @@ TERR = os.path.join(ROOT, "web/public/map/terrain.jpg")
 STATE = os.path.join(ROOT, "data/initial-state.json")
 OUT = os.path.join(ROOT, "rules/data/seas.json")
 S, OX, OY = 3.84, 0.0, 52.0
-HEX = ["#0000fa", "#0000fb", "#0000fc", "#0000fd"]
+HEX = ["#0000fa", "#0000fb", "#0000fc", "#0000fd", "#0000f9"]
+NZ = 5
 # Boundary lines between zones, in screenshot px: top of zone k is LINES[k-1]; the bottom of zone 4 is the window edge.
 LINES = [
     [(-50, 134), (25, 135), (135, 127), (2000, 127)],
@@ -30,7 +31,8 @@ LINES = [
 ]
 BOTTOM = 669
 X_MAX = 560                      # zones stop at the east edge of the sketch
-CENTRES = [(120, 240), (241, 389), (352, 508), (369, 593)]   # yellow squares, screenshot px
+CENTRES = [(120, 240), (241, 389), (352, 508), (369, 593), (69, 97)]   # yellow squares, screenshot px (Ocean 5: the "5" in the north)
+X5_MAX = 344                      # Ocean 5 runs along the north coast as far east as this (screenshot-1 px)
 
 land_hex = {h.lower() for h in HEX}
 img = np.array(Image.open(MAP).convert("RGB"))
@@ -70,9 +72,13 @@ for k in range(4):
     top = ly[k]
     bot = ly[k + 1] if k < 3 else np.full_like(sx, BOTTOM)
     zone[water & (sy >= top) & (sy < bot) & (sx <= X_MAX)] = k
+# Ocean 5: the sea north of Ocean 1, along the north coast.
+north = water & (sy < line_y(LINES[0], sx)) & (sx <= X5_MAX)
+# (the island there is its own province and stays land)
+zone[north & (zone < 0)] = 4
 
 # Drop disconnected scraps per zone (keep the biggest piece).
-for k in range(4):
+for k in range(NZ):
     lab, n = ndimage.label(zone == k)
     if n > 1:
         sizes = np.bincount(lab.ravel())[1:]
@@ -93,7 +99,7 @@ for j in range(1, n + 1):
 
 # Paint, find neighbours and centres.
 seas = []
-for k in range(4):
+for k in range(NZ):
     m = zone == k
     code[m] = int(HEX[k][1:], 16)
     ring = ndimage.binary_dilation(m, iterations=6)
@@ -107,7 +113,7 @@ for k in range(4):
 for k, s in enumerate(seas):          # neighbouring zones touch each other
     mk = zone == k
     near = ndimage.binary_dilation(mk, iterations=6)
-    s["seas"] = [j + 1 for j in range(4) if j != k and (near & (zone == j)).any()]
+    s["seas"] = [j + 1 for j in range(NZ) if j != k and (near & (zone == j)).any()]
 
 out = np.stack([(code >> 16) & 255, (code >> 8) & 255, code & 255], -1).astype(np.uint8)
 Image.fromarray(out).save(MAP, optimize=True)
@@ -117,7 +123,7 @@ for s in seas:
 # preview
 prev = Image.open(TERR).convert("RGB").resize((W, H))
 pa = np.array(prev)
-cols = [(255, 80, 80), (80, 255, 80), (255, 255, 80), (200, 80, 255)]
-for k in range(4):
+cols = [(255, 80, 80), (80, 255, 80), (255, 255, 80), (200, 80, 255), (80, 220, 255)]
+for k in range(NZ):
     pa[zone == k] = (pa[zone == k] * 0.5 + np.array(cols[k]) * 0.5).astype(np.uint8)
-Image.fromarray(pa).crop((0, 0, 2300, 2687)).resize((1150, 1343)).save(os.environ.get("PREVIEW", "seas-preview.png"))
+Image.fromarray(pa).crop((0, 0, 2300, 1400)).resize((1150, 700)).save(os.environ.get("PREVIEW", "seas-preview.png"))

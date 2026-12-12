@@ -7,7 +7,7 @@ For whoever changes this game next, whether a person or an AI agent. [README.md]
 | Live site | https://tdd-live.crokator0012.workers.dev |
 | Code | https://github.com/SyedHassamJan/DawnlessDays_Discord_Campaign (branch `main`) |
 | Hosting | Cloudflare Workers, free plan: one Worker, one Durable Object (`Campaign`), one D1 database (`tdd`) |
-| Last handoff | 2026-12-12 (Ocean 1–4 sea zones, recruitment turns by tier; before that: realms ledger, host badges, unit cards, side panel, sounds) |
+| Last handoff | 2026-12-12 (Ocean 1–5 sea zones, recruitment turns by tier; before that: realms ledger, host badges, unit cards, side panel, sounds) |
 
 ---
 
@@ -92,7 +92,7 @@ Browser (web/, Next.js static export)          Cloudflare Worker (worker/src/ind
   - Commit messages: `git commit -F - @'…'@` does **not** work in PowerShell. Write the message to a file and use `git commit -F file.txt`.
   - Start the dev server from `tdd-live/` (`npm run dev`) or from `tdd-live/worker/`. Run anywhere else, wrangler finds no config and exits.
 - **Recruits are not instant.** A player's `recruit` / `reinforce` pays at once and adds a `Muster` to `Province.muster` (optional field, so old saves load). Turn T + tier = the season it arrives, in `resolveSeason`. The GM (`gm.createArmy`) and crusade hosts stay instant. Tier 5 trains for 4. If the province changed hands, the cost is refunded; if the target host moved or is full, a new host forms.
-- **Ocean 1–4 are real provinces** (`sea: true`, ids `Ocean_1`…`Ocean_4`, colours `#0000fa`–`#0000fd` in `map.png`). `ensureSeas` (`rules/src/seas.ts`) adds them to any campaign state on load, import, restore and undo, so a live game needs no re-seed. To redraw the zones, edit the lines in `scripts/add_seas.py` and run `python scripts/add_seas.py` (rewrites `map.png` and `rules/data/seas.json`). Code that loops over provinces must skip `p.sea` where it means land (settlement icons, capital fallback); claims and ownership are refused in `actions.ts`.
+- **Ocean 1–5 are real provinces** (`sea: true`, ids `Ocean_1`…`Ocean_5`, colours `#0000f9`–`#0000fd` in `map.png`). `ensureSeas` (`rules/src/seas.ts`) adds them to any campaign state on load, import, restore and undo, so a live game needs no re-seed. To redraw the zones, edit the lines in `scripts/add_seas.py` and run `python scripts/add_seas.py` (rewrites `map.png` and `rules/data/seas.json`). Code that loops over provinces must skip `p.sea` where it means land (settlement icons, capital fallback); claims and ownership are refused in `actions.ts`.
 - **Units have no attack or defence numbers.** The Codex data has tier, class, men, cost, upkeep, mounted and missile only. The hover box shows those.
 
 ## 5. Rules that must not be broken
