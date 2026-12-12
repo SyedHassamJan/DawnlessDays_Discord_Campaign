@@ -14,7 +14,7 @@ interface Props {
   you: Actor;
   id: string;
   act: (a: Action, ok?: string) => Promise<boolean>;
-  onOrder: (armyId: string) => void;
+  onOrder: (armyId: string, teleport?: boolean) => void;
   /** The host picked on the map (highlighted here). */
   armySel?: string;
   /** Show (or hide) a host's unit cards. */
@@ -67,7 +67,13 @@ export default function ProvincePanel({ state, you, id, act, onOrder, armySel, o
       {!p.sea && <><h3>Works</h3>
       <Works state={state} pid={p.id} can={can} gm={gm} act={act} /></>}
 
-      {gm && p.sea && <button className="btn block" onClick={() => setRaise(true)}>GM: raise a host here</button>}
+      {gm && p.sea && (
+        <div className="gm-box">
+          <h3>GM · open water</h3>
+          <label>Name<input key={p.name} defaultValue={p.name} maxLength={60} onBlur={(e) => e.target.value.trim() && e.target.value !== p.name && act({ type: "gm.editProvince", province: p.id, patch: { name: e.target.value.trim() } }, "Renamed")} /></label>
+          <button className="btn block" onClick={() => setRaise(true)}>Raise a host here</button>
+        </div>
+      )}
       {gm && !p.sea && <GmProvince state={state} pid={p.id} act={act} onRaise={() => setRaise(true)} />}
       {raise && <Codex state={state} you={you} act={act} onClose={() => setRaise(false)} start={{ realm: p.owner || undefined, where: p.id }} />}
       {recruit && <RecruitDialog state={state} at={recruit.at} army={recruit.army} gm={gm} act={act} onClose={() => setRecruit(null)} />}
@@ -76,7 +82,7 @@ export default function ProvincePanel({ state, you, id, act, onOrder, armySel, o
 }
 
 function ArmyCard({ a, state, can, gm, act, onOrder, onReinforce, sel, onSelect }: {
-  a: Army; state: GameState; can: boolean; gm: boolean; act: Props["act"]; onOrder: (id: string) => void; onReinforce: () => void;
+  a: Army; state: GameState; can: boolean; gm: boolean; act: Props["act"]; onOrder: (id: string, teleport?: boolean) => void; onReinforce: () => void;
   sel?: boolean; onSelect?: () => void;
 }) {
   const [openRoll, setOpenRoll] = useState(false);
@@ -101,7 +107,8 @@ function ArmyCard({ a, state, can, gm, act, onOrder, onReinforce, sel, onSelect 
       {a.order && <div className="order">→ marching to <b>{a.order.to}</b> <span className="dim">via {a.order.path.join(" → ")}</span></div>}
       {can && (
         <div className="row wrap">
-          <button className="btn sm primary" onClick={() => onOrder(a.id)}>{gm ? "Move" : a.order ? "Change march" : "March…"}</button>
+          <button className="btn sm primary" onClick={() => onOrder(a.id)}>{a.order ? "Change march" : "March…"}</button>
+          {gm && <button className="btn sm" title="GM: put this host anywhere at once, outside the turn" onClick={() => onOrder(a.id, true)}>⚡ Teleport</button>}
           {a.order && <button className="btn sm" onClick={() => act({ type: "clearOrder", army: a.id })}>Hold</button>}
           {a.units && <button className="btn sm" onClick={onReinforce}>Reinforce</button>}
           {a.units && a.units.length > 1 && <button className="btn sm" onClick={() => act({ type: "split", army: a.id })}>Split</button>}

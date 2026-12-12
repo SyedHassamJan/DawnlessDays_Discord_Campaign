@@ -26,6 +26,8 @@ export default function Game() {
   const [mode, setMode] = useState<MapMode>("political");
   const [selected, setSelected] = useState<string | null>(null);
   const [ordering, setOrdering] = useState<string | null>(null); // army id awaiting a destination
+  const [teleport, setTeleport] = useState(false); // GM only: the destination is reached at once, no march order
+  const startOrder = useCallback((id: string, tp = false) => { setTeleport(tp); setOrdering(id); }, []);
   const [armySel, setArmySel] = useState<string | null>(null); // host picked on the map: its unit cards show
   const [panel, setPanelTab] = useState<"province" | "gm" | "log">("log");
   // The side panel slides in over the map when something opens it, and out again with ✕ (or Escape).
@@ -84,10 +86,10 @@ export default function Game() {
 
   const orderingArmy = state && ordering ? state.armies.find((a) => a.id === ordering) : undefined;
   const reach = useMemo(() => {
-    if (!state || !orderingArmy || history) return null;
+    if (!state || !orderingArmy || history || teleport) return null;
     const r = reachableFrom(state, orderingArmy.at, state.allowance, orderingArmy.faction);
     return new Set(Object.keys(r.dist).filter((id) => id !== orderingArmy.at));
-  }, [state, orderingArmy, history]);
+  }, [state, orderingArmy, history, teleport]);
 
   const onPick = useCallback((id: string | null) => {
     if (id) play("click"); // the map is a canvas, not a button: sound it here
@@ -104,13 +106,13 @@ export default function Game() {
       return;
     }
     if (history) { setSelected(id); if (id) setPanel("province"); return; }
-    if (orderingArmy && id && reach?.has(id)) {
-      act({ type: "setOrder", army: orderingArmy.id, to: id }, `${orderingArmy.name} will march to ${id}`);
+    if (orderingArmy && teleport && you.role === "gm" && id) {
+      if (id !== orderingArmy.at) act({ type: "gm.moveArmy", army: orderingArmy.id, to: id }, `${orderingArmy.name} teleported to ${state?.provinces.find((p) => p.id === id)?.name || id}`);
       setOrdering(null);
       return;
     }
-    if (orderingArmy && you.role === "gm" && id) {
-      act({ type: "gm.moveArmy", army: orderingArmy.id, to: id });
+    if (orderingArmy && id && reach?.has(id)) {
+      act({ type: "setOrder", army: orderingArmy.id, to: id }, `${orderingArmy.name} will march to ${id}`);
       setOrdering(null);
       return;
     }
@@ -246,7 +248,7 @@ export default function Game() {
           <RealmLedger state={shown} me={me?.id} onGo={goTo} />
           {pickedArmy && (
             <ArmyBar state={shown} army={pickedArmy} can={canOrder(pickedArmy.faction)} gm={you.role === "gm"} act={act}
-              onOrder={setOrdering} onClose={() => setArmySel(null)} />
+              onOrder={startOrder} onClose={() => setArmySel(null)} />
           )}
         </MapView>
         {brush !== null && you.role === "gm" && !history && (
@@ -257,8 +259,8 @@ export default function Game() {
         {timeline && <Timeline live={state} onShow={showFrame} onClose={closeTimeline} />}
         {orderingArmy && (
           <div className="banner">
-            {you.role === "gm" && orderingArmy.faction !== (me?.id ?? "") ? "GM move: click any province for " : "Choose where "}
-            <b>{orderingArmy.name}</b> {you.role === "gm" ? "" : "marches (highlighted = in reach)"}
+            {teleport ? "⚡ Teleport (instant, no turn): click any province for " : "Choose where "}
+            <b>{orderingArmy.name}</b> {teleport ? "" : "marches (highlighted = in reach)"}
             <button className="btn sm" onClick={() => setOrdering(null)}>Cancel</button>
           </div>
         )}
@@ -271,7 +273,7 @@ export default function Game() {
           </nav>
           <div className="pane">
             {panel === "province" && (selected
-              ? <ProvincePanel state={shown} you={history ? { role: "spectator" } : you} id={selected} act={act} onOrder={setOrdering}
+              ? <ProvincePanel state={shown} you={history ? { role: "spectator" } : you} id={selected} act={act} onOrder={startOrder}
                   armySel={pickedArmy?.id} onSelectArmy={(id) => setArmySel((cur) => (cur === id ? null : id))} />
               : <p className="dim">Click a province on the map.</p>)}
             {panel === "log" && <LogPanel log={c.log} more={c.loadOlderLog} />}

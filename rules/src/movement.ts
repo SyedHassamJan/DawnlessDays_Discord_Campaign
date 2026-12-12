@@ -10,7 +10,7 @@ export interface Reach {
 /**
  * Every province a host of `fac` standing on `from` can reach with `budget` movement points.
  * Entry cost is the province's `move` (1 with a Road). Entering ground of a realm you are at war
- * with ends the march; a host that starts on such ground can only step one province.
+ * with ends the march; open water can be entered from land only as the first step of a march; a host that starts on such ground can only step one province.
  */
 export function reachableFrom(s: GameState, from: string, budget: number, fac: string): Reach {
   const P = new Map<string, Province>(s.provinces.map((p) => [p.id, p]));
@@ -32,6 +32,8 @@ export function reachableFrom(s: GameState, from: string, budget: number, fac: s
     for (const n of p.adj) {
       const q = P.get(n);
       if (!q || !q.playable) continue;
+      // Putting to sea takes a whole step: a host boards only from the province it starts the season in.
+      if (q.sea && !p.sea && id !== from) continue;
       const nd = d + effMove(q);
       if (nd <= budget && nd < (dist[n] ?? Infinity)) {
         dist[n] = nd;

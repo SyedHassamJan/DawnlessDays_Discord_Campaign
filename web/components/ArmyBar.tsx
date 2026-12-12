@@ -12,7 +12,7 @@ interface Props {
   can: boolean;
   gm: boolean;
   act: (a: Action, ok?: string) => Promise<boolean>;
-  onOrder: (armyId: string) => void;
+  onOrder: (armyId: string, teleport?: boolean) => void;
   onClose: () => void;
 }
 
@@ -33,7 +33,8 @@ export default function ArmyBar({ state, army: a, can, gm, act, onOrder, onClose
           {a.order ? <> · <span className="order-inline">→ {a.order.to}</span></> : ""}
         </span>
         <span className="spacer" />
-        {can && <button className="btn xs primary" onClick={() => onOrder(a.id)}>{gm ? "Move" : a.order ? "Change march" : "March…"}</button>}
+        {can && <button className="btn xs primary" onClick={() => onOrder(a.id)}>{a.order ? "Change march" : "March…"}</button>}
+        {can && gm && <button className="btn xs" title="GM: put this host anywhere at once, outside the turn" onClick={() => onOrder(a.id, true)}>⚡ Teleport</button>}
         {can && a.order && <button className="btn xs" onClick={() => act({ type: "clearOrder", army: a.id })}>Hold</button>}
         <button className="btn xs ghost" onClick={onClose} aria-label="Close">✕</button>
       </div>

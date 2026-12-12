@@ -295,6 +295,9 @@ describe("western seas", () => {
     }
     const reach = reachableFrom(s, o1.id, 3, "Gondor");
     expect(reach.dist["Ocean_2"]).toBe(1);
+    // boarding is the first step only: from a province two steps inland the sea is out of reach
+    const inland = s.provinces.find((p) => !p.sea && !p.adj.some((a) => prov(s, a)!.sea) && p.adj.some((a) => { const q = prov(s, a)!; return !q.sea && q.adj.includes("Ocean_1"); }))!;
+    expect(reachableFrom(s, inland.id, 3, "Gondor").dist["Ocean_1"]).toBeUndefined();
     expect(reach.dist["Ocean_3"]).toBe(2);
     expect(applyAction(s, gm, { type: "gm.claim", province: o1.id, faction: "Gondor", mode: "annex" }).error).toMatch(/water/);
     expect(applyAction(s, gm, { type: "gm.editProvince", province: o1.id, patch: { owner: "Gondor" } }).error).toMatch(/water/);
@@ -303,5 +306,17 @@ describe("western seas", () => {
     applyAction(s, gm, { type: "gm.resolveOrders" });
     expect(applyAction(s, gm, { type: "gm.approveTurn" }).ok).toBe(true);
     expect(army(s, a0.id)!.at).toBe(o1.id);
+  });
+
+  it("lets only the GM rename an ocean and teleport a host onto it", () => {
+    const s = fresh();
+    ensureSeas(s);
+    const a = s.armies[0];
+    expect(applyAction(s, as(a.faction), { type: "gm.editProvince", province: "Ocean_2", patch: { name: "Sundering Sea" } }).ok).toBe(false);
+    expect(applyAction(s, gm, { type: "gm.editProvince", province: "Ocean_2", patch: { name: "Sundering Sea" } }).ok).toBe(true);
+    expect(prov(s, "Ocean_2")!.name).toBe("Sundering Sea");
+    expect(applyAction(s, as(a.faction), { type: "gm.moveArmy", army: a.id, to: "Ocean_4" }).ok).toBe(false);
+    expect(applyAction(s, gm, { type: "gm.moveArmy", army: a.id, to: "Ocean_4" }).ok).toBe(true);
+    expect(army(s, a.id)!.at).toBe("Ocean_4");
   });
 });
