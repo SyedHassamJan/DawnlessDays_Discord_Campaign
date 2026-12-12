@@ -13,11 +13,13 @@ interface Props {
   gm: boolean;
   act: (a: Action, ok?: string) => Promise<boolean>;
   onOrder: (armyId: string, teleport?: boolean) => void;
+  /** The host currently waiting for a destination, if any. */
+  ordering?: { id: string; teleport: boolean } | null;
   onClose: () => void;
 }
 
 /** The selected host's regiments as a strip of unit cards along the bottom of the map; hover a card for its details. */
-export default function ArmyBar({ state, army: a, can, gm, act, onOrder, onClose }: Props) {
+export default function ArmyBar({ state, army: a, can, gm, act, onOrder, ordering, onClose }: Props) {
   const [tip, setTip] = useState<{ i: number; x: number; y: number } | null>(null);
   const f = fac(state, a.faction);
   const units = a.units || [];
@@ -33,8 +35,8 @@ export default function ArmyBar({ state, army: a, can, gm, act, onOrder, onClose
           {a.order ? <> · <span className="order-inline">→ {a.order.to}</span></> : ""}
         </span>
         <span className="spacer" />
-        {can && <button className="btn xs primary" onClick={() => onOrder(a.id)}>{a.order ? "Change march" : "March…"}</button>}
-        {can && gm && <button className="btn xs" title="GM: put this host anywhere at once, outside the turn" onClick={() => onOrder(a.id, true)}>⚡ Teleport</button>}
+        {can && <button className="btn xs primary" onClick={() => onOrder(a.id)}>{ordering?.id === a.id && !ordering.teleport ? "✕ Cancel" : a.order ? "Change march" : "March…"}</button>}
+        {can && gm && <button className="btn xs" title="GM: put this host anywhere at once, outside the turn" onClick={() => onOrder(a.id, true)}>{ordering?.id === a.id && ordering.teleport ? "✕ Cancel" : "⚡ Teleport"}</button>}
         {can && a.order && <button className="btn xs" onClick={() => act({ type: "clearOrder", army: a.id })}>Hold</button>}
         <button className="btn xs ghost" onClick={onClose} aria-label="Close">✕</button>
       </div>

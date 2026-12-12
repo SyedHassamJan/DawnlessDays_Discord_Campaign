@@ -15,13 +15,15 @@ interface Props {
   id: string;
   act: (a: Action, ok?: string) => Promise<boolean>;
   onOrder: (armyId: string, teleport?: boolean) => void;
+  /** The host currently waiting for a destination, if any. */
+  ordering?: { id: string; teleport: boolean } | null;
   /** The host picked on the map (highlighted here). */
   armySel?: string;
   /** Show (or hide) a host's unit cards. */
   onSelectArmy?: (armyId: string) => void;
 }
 
-export default function ProvincePanel({ state, you, id, act, onOrder, armySel, onSelectArmy }: Props) {
+export default function ProvincePanel({ state, you, id, act, onOrder, ordering, armySel, onSelectArmy }: Props) {
   const p = prov(state, id);
   const [recruit, setRecruit] = useState<{ at: string; army?: Army } | null>(null);
   const [raise, setRaise] = useState(false);
@@ -57,7 +59,7 @@ export default function ProvincePanel({ state, you, id, act, onOrder, armySel, o
       <h3>Hosts</h3>
       {!armies.length && <p className="dim">None.</p>}
       {armies.map((a) => (
-        <ArmyCard key={a.id} a={a} state={state} can={can(a.faction)} gm={gm} act={act} onOrder={onOrder}
+        <ArmyCard key={a.id} a={a} state={state} can={can(a.faction)} gm={gm} act={act} onOrder={onOrder} ordering={ordering}
           onReinforce={() => setRecruit({ at: p.id, army: a })} sel={a.id === armySel} onSelect={onSelectArmy && (() => onSelectArmy(a.id))} />
       ))}
       {can(p.owner) && barracksLevel(p) > 0 && !p.occ && (
@@ -81,8 +83,8 @@ export default function ProvincePanel({ state, you, id, act, onOrder, armySel, o
   );
 }
 
-function ArmyCard({ a, state, can, gm, act, onOrder, onReinforce, sel, onSelect }: {
-  a: Army; state: GameState; can: boolean; gm: boolean; act: Props["act"]; onOrder: (id: string, teleport?: boolean) => void; onReinforce: () => void;
+function ArmyCard({ a, state, can, gm, act, onOrder, ordering, onReinforce, sel, onSelect }: {
+  a: Army; state: GameState; can: boolean; gm: boolean; act: Props["act"]; onOrder: (id: string, teleport?: boolean) => void; ordering?: { id: string; teleport: boolean } | null; onReinforce: () => void;
   sel?: boolean; onSelect?: () => void;
 }) {
   const [openRoll, setOpenRoll] = useState(false);
@@ -107,8 +109,8 @@ function ArmyCard({ a, state, can, gm, act, onOrder, onReinforce, sel, onSelect 
       {a.order && <div className="order">→ marching to <b>{a.order.to}</b> <span className="dim">via {a.order.path.join(" → ")}</span></div>}
       {can && (
         <div className="row wrap">
-          <button className="btn sm primary" onClick={() => onOrder(a.id)}>{a.order ? "Change march" : "March…"}</button>
-          {gm && <button className="btn sm" title="GM: put this host anywhere at once, outside the turn" onClick={() => onOrder(a.id, true)}>⚡ Teleport</button>}
+          <button className="btn sm primary" onClick={() => onOrder(a.id)}>{ordering?.id === a.id && !ordering.teleport ? "✕ Cancel" : a.order ? "Change march" : "March…"}</button>
+          {gm && <button className="btn sm" title="GM: put this host anywhere at once, outside the turn" onClick={() => onOrder(a.id, true)}>{ordering?.id === a.id && ordering.teleport ? "✕ Cancel" : "⚡ Teleport"}</button>}
           {a.order && <button className="btn sm" onClick={() => act({ type: "clearOrder", army: a.id })}>Hold</button>}
           {a.units && <button className="btn sm" onClick={onReinforce}>Reinforce</button>}
           {a.units && a.units.length > 1 && <button className="btn sm" onClick={() => act({ type: "split", army: a.id })}>Split</button>}

@@ -27,7 +27,20 @@ export default function Game() {
   const [selected, setSelected] = useState<string | null>(null);
   const [ordering, setOrdering] = useState<string | null>(null); // army id awaiting a destination
   const [teleport, setTeleport] = useState(false); // GM only: the destination is reached at once, no march order
-  const startOrder = useCallback((id: string, tp = false) => { setTeleport(tp); setOrdering(id); }, []);
+  // Pressing the same button again (or Escape) closes the choose-a-destination mode.
+  const orderRef = useRef<{ id: string | null; tp: boolean }>({ id: null, tp: false });
+  orderRef.current = { id: ordering, tp: teleport };
+  const startOrder = useCallback((id: string, tp = false) => {
+    if (orderRef.current.id === id && orderRef.current.tp === tp) { setOrdering(null); return; }
+    setTeleport(tp); setOrdering(id);
+  }, []);
+  useEffect(() => {
+    if (!ordering) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setOrdering(null); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [ordering]);
+  const activeOrder = ordering ? { id: ordering, teleport } : null;
   const [armySel, setArmySel] = useState<string | null>(null); // host picked on the map: its unit cards show
   const [panel, setPanelTab] = useState<"province" | "gm" | "log">("log");
   // The side panel slides in over the map when something opens it, and out again with ✕ (or Escape).
@@ -248,7 +261,7 @@ export default function Game() {
           <RealmLedger state={shown} me={me?.id} onGo={goTo} />
           {pickedArmy && (
             <ArmyBar state={shown} army={pickedArmy} can={canOrder(pickedArmy.faction)} gm={you.role === "gm"} act={act}
-              onOrder={startOrder} onClose={() => setArmySel(null)} />
+              onOrder={startOrder} ordering={activeOrder} onClose={() => setArmySel(null)} />
           )}
         </MapView>
         {brush !== null && you.role === "gm" && !history && (
@@ -273,7 +286,7 @@ export default function Game() {
           </nav>
           <div className="pane">
             {panel === "province" && (selected
-              ? <ProvincePanel state={shown} you={history ? { role: "spectator" } : you} id={selected} act={act} onOrder={startOrder}
+              ? <ProvincePanel state={shown} you={history ? { role: "spectator" } : you} id={selected} act={act} onOrder={startOrder} ordering={activeOrder}
                   armySel={pickedArmy?.id} onSelectArmy={(id) => setArmySel((cur) => (cur === id ? null : id))} />
               : <p className="dim">Click a province on the map.</p>)}
             {panel === "log" && <LogPanel log={c.log} more={c.loadOlderLog} />}
